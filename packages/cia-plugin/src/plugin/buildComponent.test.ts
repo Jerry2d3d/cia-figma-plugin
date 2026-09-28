@@ -372,7 +372,52 @@ const BOILERPLATE_FLOATS = [
  * `extra` is for the opposite need: exercising the bind-when-present path for a
  * token that does not exist yet. Passing it says the test is hypothetical.
  */
-function createFakeApi(collectionName = 'boilerplate', extra: { name: string; type: VariableResolvedDataType }[] = []) {
+/**
+ * A library piece already on the page, as the builder sees it: a set with a
+ * default variant, or a lone component, either of which can make an instance.
+ */
+class FakeLibraryComponent {
+  type = 'COMPONENT';
+
+  instances: FakeInstance[] = [];
+
+  constructor(public name: string) {}
+
+  createInstance() {
+    const instance = new FakeInstance(this);
+    this.instances.push(instance);
+    return instance;
+  }
+}
+
+class FakeLibrarySet {
+  type = 'COMPONENT_SET';
+
+  defaultVariant: FakeLibraryComponent;
+
+  constructor(public name: string) {
+    this.defaultVariant = new FakeLibraryComponent(`${name} default`);
+  }
+}
+
+class FakeInstance {
+  name = '';
+
+  type = 'INSTANCE';
+
+  parentFrame: FakeComponent | FakeFrame | null = null;
+
+  /** An instance's insides are the library's; the builder never puts anything here. */
+  children: (FakeFrame | FakeText)[] = [];
+
+  constructor(public mainComponent: FakeLibraryComponent) {}
+}
+
+function createFakeApi(
+  collectionName = 'boilerplate',
+  extra: { name: string; type: VariableResolvedDataType }[] = [],
+  library: (FakeLibraryComponent | FakeLibrarySet)[] = [],
+) {
   const collection = { id: 'c1', name: collectionName } as unknown as VariableCollection;
   const variables: FakeVariable[] = [
     ...BOILERPLATE_COLORS.map((name) => new FakeVariable(name, 'c1', 'COLOR')),
@@ -402,6 +447,8 @@ function createFakeApi(collectionName = 'boilerplate', extra: { name: string; ty
       frames.push(frame);
       return frame as unknown as FrameNode;
     },
+    findLibraryComponent: (name) =>
+      (library.find((piece) => piece.name === name) as unknown as ComponentNode | undefined) ?? null,
     loadFontAsync: async (font) => {
       loadedFonts.push(font);
     },
@@ -3339,5 +3386,121 @@ describe('the fields nothing was checking', () => {
 
     expect(components[0].topLeftRadius).toBe(8);
     expect(components[0].bottomRightRadius).toBe(8);
+  });
+});
+
+describe('composition: a tree node that is another component', () => {
+  // CustomizeModal's real shape: `.resetButton` in `.footer` with tag `Button`.
+  const composed: ComponentSpec = {
+    specVersion: 2,
+    component: 'Composed',
+    props: [],
+    tree: [
+      { selector: '.modal', parent: null, tag: 'div' },
+      { selector: '.footer', parent: '.modal', tag: 'div' },
+      { selector: '.resetButton', parent: '.footer', tag: 'Button' },
+      { selector: '.hint', parent: '.footer', tag: 'p' },
+    ],
+    styleBlocks: [
+      { selector: '.modal', kind: 'base', ciaCalls: [] },
+      {
+        selector: '.hint',
+        kind: 'part',
+        ciaCalls: [{ fn: 'color', args: ['text-primary'], property: 'color', state: 'default' }],
+      },
+    ],
+  };
+
+  it('places an instance of the library Button where the tree says <Button>', async () => {
+    const button = new FakeLibrarySet('Button');
+    const { api, components } = createFakeApi('boilerplate', [], [button]);
+
+    const { result } = await buildComponent(composed, { collectionName: 'boilerplate' }, api);
+
+    const footer = frameNamed(components[0], 'footer')!;
+    const instance = footer.children.find((child) => child instanceof FakeInstance) as unknown as FakeInstance;
+    expect(instance).toBeDefined();
+    expect(instance.name).toBe('resetButton');
+    // The set's default variant is what an instance is made from.
+    expect(instance.mainComponent).toBe(button.defaultVariant);
+    // And no frame was drawn to stand in for it: the child by that name IS the instance.
+    expect(frameNamed(footer, 'resetButton')).toBe(instance as unknown as FakeFrame);
+    expect(instance).not.toBeInstanceOf(FakeFrame);
+    // The sibling part is still built as before.
+    expect(frameNamed(footer, 'hint')).toBeDefined();
+    expect(result.placed).toEqual(['Button']);
+    expect(result.skipped.filter((skip) => skip.reason.startsWith('not placed'))).toEqual([]);
+  });
+
+  it('places from a lone component as well as from a set', async () => {
+    const button = new FakeLibraryComponent('Button');
+    const { api } = createFakeApi('boilerplate', [], [button]);
+
+    const { result } = await buildComponent(composed, { collectionName: 'boilerplate' }, api);
+
+    expect(button.instances).toHaveLength(1);
+    expect(result.placed).toEqual(['Button']);
+  });
+
+  it('builds a frame and says to build Button first when Button is not on the page', async () => {
+    const { api, components } = createFakeApi();
+
+    const { result } = await buildComponent(composed, { collectionName: 'boilerplate' }, api);
+
+    const footer = frameNamed(components[0], 'footer')!;
+    expect(frameNamed(footer, 'resetButton')).toBeDefined();
+    expect(result.placed).toEqual([]);
+    const notPlaced = result.skipped.filter((skip) => skip.reason.startsWith('not placed'));
+    expect(notPlaced).toHaveLength(1);
+    expect(notPlaced[0].where).toBe('.resetButton');
+    expect(notPlaced[0].reason).toContain('Build Button first');
+  });
+
+  it('says it once for the component, not once per variant', async () => {
+    const { api } = createFakeApi();
+    const withVariants: ComponentSpec = {
+      ...composed,
+      props: [{ name: 'size', optional: true, type: 'enum', values: ['sm', 'lg'], default: 'sm' }],
+      styleBlocks: [
+        ...composed.styleBlocks,
+        {
+          selector: '.sm',
+          kind: 'variant',
+          prop: 'size',
+          value: 'sm',
+          ciaCalls: [{ fn: 'spacing', args: ['sm'], property: 'padding', state: 'default' }],
+        },
+        {
+          selector: '.lg',
+          kind: 'variant',
+          prop: 'size',
+          value: 'lg',
+          ciaCalls: [{ fn: 'spacing', args: ['lg'], property: 'padding', state: 'default' }],
+        },
+      ],
+    };
+
+    const { result } = await buildComponent(withVariants, { collectionName: 'boilerplate' }, api);
+
+    expect(result.variantNames.length).toBeGreaterThan(1);
+    expect(result.skipped.filter((skip) => skip.reason.startsWith('not placed'))).toHaveLength(1);
+  });
+
+  it('does not mistake a polymorphic <Component> for a library piece', async () => {
+    const { api, components } = createFakeApi();
+    const polymorphic: ComponentSpec = {
+      specVersion: 2,
+      component: 'Stackish',
+      props: [],
+      // Stack renders `<Component>` where Component is whatever `as` said.
+      tree: [{ selector: '.stack', parent: null, tag: 'Component' }],
+      styleBlocks: [{ selector: '.stack', kind: 'base', ciaCalls: [] }],
+    };
+
+    const { result } = await buildComponent(polymorphic, { collectionName: 'boilerplate' }, api);
+
+    expect(components).toHaveLength(1);
+    expect(result.placed).toEqual([]);
+    expect(result.skipped.filter((skip) => skip.reason.startsWith('not placed'))).toEqual([]);
   });
 });

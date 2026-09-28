@@ -37,10 +37,11 @@ at 18px on a 150px line, because Figma applies a bound number to those fields in
 pixels whatever unit the node held. The fake could not see that; the fix is in
 the builder and the audit now forbids the binding at source. **Re-tested by
 Jerry in real Figma after the fix, 2026-09-28: the Text component is right.**
-That is the first library primitive proven in Figma, and the alias sync with it. The percentage
-line-height and letter-spacing tokens upstream are therefore harmless but
-unbindable, and the `bindAs` on `line-height-normal` no longer matters for
-binding, though the alias it makes is still correct. It is the first library piece and the shape
+That is the first library primitive proven in Figma, and the alias sync with it. Upstream then
+dropped the 18 percentage tokens by its own contract rule (a value Figma can
+hold but cannot use is a gap, not a variable) and removed `bindAs`, whose
+target no longer exists. Typography variables are 26: sizes and weights. The
+sync still honours `bindAs`/`sameAs` if a file ever carries them. It is the first library piece and the shape
 Jerry chose for everything: components will place a Text instance rather than
 carry raw text, buttons will be Button instances, and a big component like
 DataTable is cut into its top bar and action menu as components of their own.
@@ -67,6 +68,15 @@ the field; the Text component binds the numbered step regardless.
 What is left is not in this repo. Three components cannot be scanned into an
 element tree, a handful of gaps are genuine upstream asks, and the next real step
 is a person composing a screen in Figma.
+
+**Composition has started** (2026-09-28): a tree node whose tag is another
+component (`.resetButton` with tag `Button` in CustomizeModal's footer) is placed
+as an instance of the library component of that name from the current page,
+rather than drawn as a frame. A batch is ordered so a component is built after
+what it places. When the library piece is not on the page, a frame is built and
+the skip says "Build Button first". In the dry run, 21 positions across the
+library would place one. Not yet done: Text instances for text parts, and
+exposing a placed instance's own properties on the parent.
 
 **A reader who only wants what is true now can stop here.**
 

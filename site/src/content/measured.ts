@@ -46,13 +46,19 @@ export interface MeasuredLibrary {
  * 08:48 (between figma-import-export a7c02bf and c0cd0c9): 282 to 288 variants
  * and 5522 to 5717 bindings. The dry run now prints which sets carry variants
  * so the next such move can be named from this side; this one could not be,
- * because the previous per-set figures were never printed.
+ * because the previous per-set figures were never printed. (Upstream later
+ * named them: ChunkProgressBar and Rating each gained a size axis, because
+ * `--chunk-height` now resolves per qualifier.)
+ *
+ * And once more when BoilerPlate gained AvatarGroup (4437654) and the export
+ * was regenerated: 100 specs, 289 variants, 5725 bindings, 80 build gaps. One
+ * component, one variant, eight bindings, one gap, all its own.
  */
 export const MEASURED: MeasuredLibrary = {
-  specs: 99,
-  variants: 288,
-  bindings: 5717,
-  buildGaps: 79,
+  specs: 100,
+  variants: 289,
+  bindings: 5725,
+  buildGaps: 80,
   specGaps: 58,
   arriveEmpty: 3,
 };

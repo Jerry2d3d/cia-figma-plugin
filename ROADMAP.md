@@ -118,8 +118,12 @@ button, rather than building its own. A big component is cut into components of
 its own parts: DataTable's top bar with its heading, search and buttons is one
 component, its action menu another, and DataTable is those placed together. So
 the build order is variables, Text, Button, then everything that uses them, and
-Figma's 64-variant cap is met by cutting rather than truncating. Not built yet;
-the element tree already knows the subtrees.
+Figma's 64-variant cap is met by cutting rather than truncating. **First step
+built 2026-09-28:** a tree node whose tag is a component name is placed as an
+instance of the library piece of that name (from the current page), the batch is
+ordered so the piece is built first, and a missing piece is a frame plus a skip
+saying to build it first. 21 positions in the library place one. Text instances
+for text parts and exposing the placed instance's properties are next.
 
 **Decided 2026-09-28: a page per component, read instead of the source.**
 BoilerPlate will render each component into a page from the compiled component,

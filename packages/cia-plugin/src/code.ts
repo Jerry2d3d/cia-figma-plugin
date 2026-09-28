@@ -1,8 +1,9 @@
 import { UiToPluginMessage, postToUi } from '@/shared/messages';
 import { normaliseAliases, validateTokenContract } from '@/shared/tokenContract';
-import { validateComponentSpec } from '@/shared/componentSpec';
+import { ComponentSpec, validateComponentSpec } from '@/shared/componentSpec';
 import { syncTokenContract } from '@/plugin/syncTokens';
 import { BuildApi, BuildResult, buildComponent } from '@/plugin/buildComponent';
+import { orderByDependency } from '@/plugin/buildOrder';
 import { layoutInGrid, originBelow } from '@/plugin/layoutNodes';
 import { PROMPT_COMPONENT_NAME, PromptApi, buildPromptComponent } from '@/plugin/buildPrompt';
 import { TEXT_COMPONENT_NAME, buildTextComponent } from '@/plugin/buildText';
@@ -17,6 +18,15 @@ const buildApi: BuildApi & PromptApi = {
   createComponent: () => figma.createComponent(),
   createText: () => figma.createText(),
   createFrame: () => figma.createFrame(),
+  findLibraryComponent: (name) => {
+    // The current page only. A library piece on another page would place, but
+    // the runbook builds everything on one page, and searching the whole file
+    // would quietly pick up a stale copy somewhere nobody is looking.
+    const found = figma.currentPage.children.find(
+      (node) => (node.type === 'COMPONENT_SET' || node.type === 'COMPONENT') && node.name === name,
+    );
+    return (found as ComponentNode | ComponentSetNode | undefined) ?? null;
+  },
   loadFontAsync: (font) => figma.loadFontAsync(font),
   setBoundVariableForPaint: (paint, field, variable) =>
     figma.variables.setBoundVariableForPaint(paint, field, variable),
@@ -103,22 +113,30 @@ async function handleBuildComponents(
   );
   const origin = originBelow(existing);
 
+  // Validate everything first, so the batch can be ordered: a component that
+  // places a Button must be built after Button, or the Button is not there to
+  // place and a frame goes in its stead.
+  const valid: { name: string; spec: ComponentSpec }[] = [];
   for (const spec of specs) {
     const validation = validateComponentSpec(spec.json);
     if (!validation.valid) {
       failures.push({ name: spec.name, message: validation.errors.join('; ') });
       continue;
     }
+    valid.push({ name: spec.name, spec: validation.spec });
+  }
+
+  for (const { name, spec } of orderByDependency(valid)) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      const { result, node } = await buildComponent(validation.spec, { collectionName: collection }, buildApi);
+      const { result, node } = await buildComponent(spec, { collectionName: collection }, buildApi);
       if (alreadyPresent.has(result.component)) {
         duplicates.push(result.component);
       }
       results.push(result);
       built.push(node);
     } catch (error) {
-      failures.push({ name: spec.name, message: (error as Error).message });
+      failures.push({ name, message: (error as Error).message });
     }
   }
 

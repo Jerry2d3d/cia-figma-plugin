@@ -199,6 +199,9 @@ function createApi(variables: FakeVariable[]) {
     },
     createText: () => new FakeText() as unknown as TextNode,
     createFrame: () => new FakeFrame() as unknown as FrameNode,
+    // Nothing is on the page in a dry run, so every placement is reported as
+    // "build that first" rather than placed. The count is printed below.
+    findLibraryComponent: () => null,
     combineAsVariants: (nodes: ComponentNode[]) =>
       new FakeComponentSet(nodes as unknown as FakeComponent[]) as unknown as ComponentSetNode,
     loadFontAsync: async () => undefined,
@@ -283,7 +286,7 @@ describeLibrary('the whole shipped library', () => {
     const files = specFiles();
     expect(files.length).toBeGreaterThan(0);
 
-    const totals = { variants: 0, bindings: 0, gaps: 0, skips: 0, unthemeable: 0, empty: 0 };
+    const totals = { variants: 0, bindings: 0, gaps: 0, skips: 0, unthemeable: 0, empty: 0, placements: 0 };
     const sets: string[] = [];
     const shapes = new Map<string, number>();
     const invalid: string[] = [];
@@ -310,6 +313,7 @@ describeLibrary('the whole shipped library', () => {
       totals.bindings += result.bindings;
       totals.gaps += result.gaps.length;
       totals.skips += result.skipped.length;
+      totals.placements += result.skipped.filter((skip) => skip.reason.startsWith('not placed:')).length;
       totals.unthemeable += result.skipped.filter((skip) =>
         skip.reason.includes('cannot follow a theme'),
       ).length;
@@ -360,6 +364,9 @@ describeLibrary('the whole shipped library', () => {
         `${files.length} specs -> ${totals.variants} variants, ${totals.bindings} bindings`,
         `${totals.gaps} gaps, ${totals.skips} skips (${totals.unthemeable} applied but unthemeable)`,
         `${totals.empty} arrive empty, all their styling in children`,
+        // Nothing is on the page in a dry run, so these are the positions that
+        // would hold a library instance in a real build done in order.
+        `${totals.placements} positions would place a library component`,
         // Which sets have variants, so a change in the total can be named.
         `  sets with variants: ${sets.join(', ')}`,
         ...BUCKETS.filter((bucket) => clean[bucket]).map(

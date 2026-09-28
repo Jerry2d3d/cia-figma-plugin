@@ -222,6 +222,21 @@ function BuildSummary({
       {single && single.properties.length > 0 && <p>Properties: {single.properties.join(', ')}.</p>}
 
       {(() => {
+        const placing = results.filter((result) => result.placed.length > 0);
+        if (placing.length === 0) {
+          return null;
+        }
+        const pieces = [...new Set(placing.flatMap((result) => result.placed))].sort();
+        return (
+          <p>
+            {single
+              ? `Places ${pieces.join(', ')} from the library.`
+              : `${placing.length} component(s) place library pieces: ${pieces.join(', ')}.`}
+          </p>
+        );
+      })()}
+
+      {(() => {
         const empty = results.filter((result) => result.bindings === 0 && result.unbuiltPartCalls > 0);
         if (empty.length === 0) {
           return null;

@@ -155,9 +155,14 @@ describeTokens('the test collection against what cia exports', () => {
     ['light', 'normal', 'medium', 'semibold', 'bold', 'black'].forEach((weight) => {
       expect(names.has(`font-weight-${weight}`)).toBe(true);
     });
-    ['none', 'tight', 'snug', 'normal', 'relaxed', 'loose'].forEach((key) => {
-      expect(names.has(`line-height-${key}`)).toBe(true);
-    });
+    // The percentage line heights and letter spacings were exported for one
+    // day and then dropped (figma-import-export 751c1b9), because Figma applies
+    // a number bound to either field in pixels, so no builder may bind them. A
+    // file that carries them again is a file that invites the binding back.
+    const percentages = [...names].filter((name) => /^(line-height-[1-6]|letter-spacing-)/.test(name));
+    expect(percentages).toEqual([]);
+    // cia's own declared multiplier stays, since the import writes it back.
+    expect(names.has('line-height-normal')).toBe(true);
   });
 
   it('never lets a builder bind a line height or letter spacing', () => {

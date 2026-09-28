@@ -59,6 +59,14 @@ export interface BuildResult {
    * from outside rather than only visible to someone reading the tree.
    */
   builtFrom?: string;
+  /**
+   * Library components placed as instances inside this one, by name, once per
+   * position. CustomizeModal's footer holds a `<Button>`, and it is the library
+   * Button that is put there, not a frame drawn to look like one. Empty when the
+   * tree names no other component, or none of the named ones is on the page yet
+   * (which is then in `skipped`, saying to build that one first).
+   */
+  placed: string[];
 }
 
 /**
@@ -72,6 +80,13 @@ export interface BuildApi {
   createText(): TextNode;
   /** Used for the element tree: each styled child of a component is a frame. */
   createFrame(): FrameNode;
+  /**
+   * The library component already on the page with this name, or null. A tree
+   * node whose tag is a component name (`Button`, `Link`) is placed as an
+   * instance of it rather than built, which is how composition happens: the
+   * instance is the real thing, with its own variants and bindings.
+   */
+  findLibraryComponent(name: string): ComponentNode | ComponentSetNode | null;
   loadFontAsync(font: FontName): Promise<void>;
   setBoundVariableForPaint(paint: SolidPaint, field: 'color', variable: Variable): SolidPaint;
   combineAsVariants(nodes: ComponentNode[], parent: BaseNode & ChildrenMixin): ComponentSetNode;
@@ -1807,12 +1822,14 @@ async function buildTree(
   textHome: string | null,
   assignment: { prop: string; value: string }[],
   deferredFill: { frame: StyledFrame; axis: 'width' | 'height' }[],
-): Promise<{ bindings: number; labelText?: TextNode; built: number }> {
+  skipped: BuildSkip[],
+): Promise<{ bindings: number; labelText?: TextNode; built: number; placed: string[] }> {
   let bindings = 0;
   let built = 0;
   let labelText: TextNode | undefined;
+  const placed: string[] = [];
   if (!rootSelector) {
-    return { bindings, labelText, built };
+    return { bindings, labelText, built, placed };
   }
 
   /**
@@ -1842,6 +1859,30 @@ async function buildTree(
       if (chain.filter((ancestor) => ancestor === node.selector).length >= allowed) {
         continue;
       }
+
+      // A node whose tag is another component is that component, placed. Its
+      // insides belong to the library piece, so nothing is built under it and
+      // its own styling, if any, is the library's business.
+      const library = libraryComponentFor(node);
+      if (library) {
+        const found = api.findLibraryComponent(library);
+        if (found) {
+          const source = found.type === 'COMPONENT_SET' ? found.defaultVariant : found;
+          const instance = source.createInstance();
+          instance.name = layerName(node.selector);
+          parentFrame.appendChild(instance);
+          placed.push(library);
+          built += 1;
+          continue;
+        }
+        skipped.push({
+          where: node.selector,
+          reason:
+            `not placed: this is a ${library} from the library, and no component named "${library}" is on ` +
+            `this page yet; built as a plain frame instead. Build ${library} first and build this again`,
+        });
+      }
+
       const frame = api.createFrame();
       frame.name = layerName(node.selector);
       parentFrame.appendChild(frame);
@@ -1873,7 +1914,26 @@ async function buildTree(
 
   await place(rootSelector, root, [rootSelector]);
 
-  return { bindings, labelText, built };
+  return { bindings, labelText, built, placed };
+}
+
+/**
+ * Polymorphic tags that are not components. Container, Flex, Grid and Stack
+ * render `<Component>` where Component is whatever the `as` prop said, so the
+ * capital letter is a variable name, not a library piece.
+ */
+const POLYMORPHIC_TAGS = new Set(['Component']);
+
+/**
+ * The library component a tree node stands for, by its JSX tag. HTML tags are
+ * lower case; a capitalised tag is a React component, and the scanner keeps the
+ * name as written, so `.resetButton` with tag `Button` is a Button.
+ */
+export function libraryComponentFor(node: PartTreeNode): string | null {
+  if (!/^[A-Z]/.test(node.tag) || POLYMORPHIC_TAGS.has(node.tag)) {
+    return null;
+  }
+  return node.tag;
 }
 
 /**
@@ -2388,6 +2448,7 @@ export async function buildComponent(
   const components: ComponentNode[] = [];
   const texts: TextNode[] = [];
   let bindings = 0;
+  const placed = new Set<string>();
 
   // Six of 99 components get no tree rather than a partial one, and those keep
   // the previous shape: a root frame and a label.
@@ -2408,8 +2469,15 @@ export async function buildComponent(
     const ops = plan.blocks.flatMap((block) => opsByBlock.get(block) ?? []);
     if (treeNodes) {
       // eslint-disable-next-line no-await-in-loop
-      const result = await buildTree(api, component, treeNodes, rootSelector, opsBySelector, placeholder, textHome, plan.assignment, deferredFill);
+      // The skip for a missing library piece is worth saying once, not once per
+      // variant, so only the first plan's are kept.
+      const treeSkips: BuildSkip[] = [];
+      const result = await buildTree(api, component, treeNodes, rootSelector, opsBySelector, placeholder, textHome, plan.assignment, deferredFill, treeSkips);
+      if (plan === plans[0]) {
+        resolver.skipped.push(...treeSkips);
+      }
       bindings += result.bindings;
+      result.placed.forEach((name) => placed.add(name));
       text = text ?? result.labelText;
     }
     // The root is styled after its children exist, so hugging them is measured
@@ -2462,6 +2530,7 @@ export async function buildComponent(
       unbuiltPartCalls,
       gaps: resolver.gaps,
       skipped: resolver.skipped,
+      placed: [...placed].sort(),
     },
   };
 }
