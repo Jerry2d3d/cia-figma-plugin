@@ -1669,6 +1669,48 @@ function rootAbove(tree: PartTreeNode[], baseSelectors: string[], roots: string[
 }
 
 /**
+ * Steps inside a full-page layer to the one thing it holds.
+ *
+ * CustomizeModal's markup is `.overlay` > `.modal`, and the overlay is the top,
+ * so it was what got built: a component that IS the dark scrim, with the modal
+ * inside it. But a scrim is what a page draws around a modal, not part of the
+ * modal, the way a frame marked "modal" on the canvas has the page behind it.
+ * The tell is the styling: a `z()` layer with exactly one child and no base
+ * block of its own. Anything else at the top is left alone, because a wrapper
+ * with two children is laying them out and that is the component's business.
+ */
+function insideWrappers(
+  tree: PartTreeNode[],
+  rootSelector: string | null,
+  styleBlocks: StyleBlock[],
+  baseSelectors: string[],
+  skipped: BuildSkip[],
+): string | null {
+  const layered = new Set(
+    styleBlocks.filter((block) => block.ciaCalls.some((call) => call.fn === 'z')).map((block) => block.selector),
+  );
+  const passed: string[] = [];
+  let current = rootSelector;
+  while (current && layered.has(current) && !baseSelectors.includes(current)) {
+    const inside = tree.filter((node) => !node.modifierOf && positionsOf(node).includes(current));
+    if (inside.length !== 1) {
+      break;
+    }
+    passed.push(current);
+    current = inside[0].selector;
+  }
+  if (passed.length > 0) {
+    skipped.push({
+      where: passed[0],
+      reason:
+        `not built: ${passed.join(' > ')} is a full-page layer (z()) holding only ${current}, which is what a page ` +
+        `draws around this component rather than part of it; built from ${current}`,
+    });
+  }
+  return current;
+}
+
+/**
  * Every node in the subtree under one root, including the root itself, excluding
  * anything that is a modifier rather than an element.
  */
@@ -2372,9 +2414,13 @@ export async function buildComponent(
   // is built onto that element; one it cannot is still reported as before.
   const tree = built.tree ?? null;
   const baseSelectors = built.styleBlocks.filter((block) => block.kind === 'base').map((block) => block.selector);
-  const { rootSelector, orphanRoots, chosenBy } = tree
+  const chosenRoot = tree
     ? chooseRoot(tree, baseSelectors, built.component)
     : { rootSelector: null, orphanRoots: [], chosenBy: 'nothing' };
+  const { orphanRoots, chosenBy } = chosenRoot;
+  const rootSelector = tree
+    ? insideWrappers(tree, chosenRoot.rootSelector, built.styleBlocks, baseSelectors, resolver.skipped)
+    : null;
   // Only the chosen root's own subtree can be placed. A node under an orphan root
   // has no known position, and putting it somewhere plausible is the guess this
   // whole contract exists to avoid.
@@ -2500,9 +2546,12 @@ export async function buildComponent(
   }
 
   if (!built.styleBlocks.some((block) => block.kind === 'base')) {
+    const rootHasOwn = rootSelector !== null && built.styleBlocks.some((block) => block.selector === rootSelector);
     resolver.gaps.push({
       where: 'contract',
-      reason: 'spec has no base style block, so the component is built unstyled',
+      reason: rootHasOwn
+        ? `spec has no base style block; the root ${rootSelector} takes its own part styling instead`
+        : 'spec has no base style block, so the component is built unstyled',
     });
   }
 
@@ -2565,7 +2614,12 @@ export async function buildComponent(
       component.appendChild(text);
     }
 
-    const ops = plan.blocks.flatMap((block) => opsByBlock.get(block) ?? []);
+    // The root element's own block first, when the base block is not it: a
+    // component whose top is `.modal` inside an overlay, or `.menuPopup` around
+    // `.menu`, has styling on that top element and it belongs on the root frame.
+    // Then the base and variant blocks, which win over it the way a later rule does.
+    const rootOwn = rootSelector && !baseSelectors.includes(rootSelector) ? (opsBySelector.get(rootSelector) ?? []) : [];
+    const ops = [...rootOwn, ...plan.blocks.flatMap((block) => opsByBlock.get(block) ?? [])];
     if (treeNodes) {
       // eslint-disable-next-line no-await-in-loop
       // The skip for a missing library piece is worth saying once, not once per

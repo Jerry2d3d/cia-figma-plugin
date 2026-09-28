@@ -54,6 +54,11 @@ export interface MeasuredLibrary {
  * was regenerated: 100 specs, 289 variants, 5725 bindings, 80 build gaps. One
  * component, one variant, eight bindings, one gap, all its own.
  *
+ * Then a change on this side: a root that is not the base block takes its own
+ * part styling (CustomizeModal's .modal, Menu's .menuPopup), and a full-page
+ * z() layer holding one thing is stepped inside. Bindings 5725 to 5782 and one
+ * of the three components that arrived empty now has styling on its root.
+ *
  * Why the specs kept moving under this file, found upstream (figma-import-export
  * 560cc97): its own test suite rewrote every spec in output/components on every
  * run, so these figures were a function of who ran what. The writes were
@@ -63,10 +68,10 @@ export interface MeasuredLibrary {
 export const MEASURED: MeasuredLibrary = {
   specs: 100,
   variants: 289,
-  bindings: 5725,
+  bindings: 5782,
   buildGaps: 80,
   specGaps: 58,
-  arriveEmpty: 3,
+  arriveEmpty: 2,
 };
 
 /**

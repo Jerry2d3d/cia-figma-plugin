@@ -87,6 +87,14 @@ real Figma by Jerry, 2026-09-28:** Heading level 4 exported as
 600); line-height: 137.5%; /* 27.5px */`, which is cia's `heading-3` preset,
 exactly what BoilerPlate's Heading maps level 4 to (level 1 is `display`).
 
+**CustomizeModal was built from its overlay** (found by Jerry, 2026-09-28): its
+top element is the full-page scrim, so the component WAS the scrim with the
+modal inside it, and with no base block the root was unstyled. Two rules now: a
+`z()` layer holding exactly one thing is stepped inside (the page draws the
+scrim, the component is what it holds), and a root that is not the base block
+takes its own part styling. Bindings 5725 to 5782, one fewer component arriving
+empty. Still to find out from Jerry what else looked wrong in that build.
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)

@@ -3657,3 +3657,121 @@ describe('composition: text set with a cia preset', () => {
     expect(result.properties).toEqual(['label: TEXT']);
   });
 });
+
+describe('a component whose top is a full-page layer', () => {
+  // CustomizeModal's real shape: `.overlay` (z(modal), padding) holding `.modal`.
+  const layered: ComponentSpec = {
+    specVersion: 2,
+    component: 'Overlaid',
+    props: [],
+    tree: [
+      { selector: '.overlay', parent: null, tag: 'div' },
+      { selector: '.modal', parent: '.overlay', tag: 'div' },
+      { selector: '.title', parent: '.modal', tag: 'h2' },
+    ],
+    styleBlocks: [
+      {
+        selector: '.overlay',
+        kind: 'part',
+        ciaCalls: [
+          { fn: 'z', args: ['modal'], property: 'z-index', state: 'default' },
+          { fn: 'space', args: ['lg'], property: 'padding', state: 'default' },
+        ],
+      },
+      {
+        selector: '.modal',
+        kind: 'part',
+        ciaCalls: [
+          { fn: 'color', args: ['surface-default'], property: 'background', state: 'default' },
+          { fn: 'radius', args: ['lg'], property: 'border-radius', state: 'default' },
+        ],
+      },
+      {
+        selector: '.title',
+        kind: 'part',
+        ciaCalls: [{ fn: 'color', args: ['text-primary'], property: 'color', state: 'default' }],
+      },
+    ],
+  };
+
+  it('builds from the element inside the layer, styled with its own block', async () => {
+    const { api, components } = createFakeApi();
+
+    const { result } = await buildComponent(layered, { collectionName: 'boilerplate' }, api);
+
+    expect(result.builtFrom).toBe('.modal');
+    // The root frame carries .modal's styling, not the overlay's padding.
+    expect(boundColor(components[0].fills[0])).toBe('surface-default');
+    expect(components[0].paddingLeft).toBe(0);
+    expect(frameNamed(components[0], 'title')).toBeDefined();
+    expect(frameNamed(components[0], 'overlay')).toBeUndefined();
+    expect(frameNamed(components[0], 'modal')).toBeUndefined();
+    const layer = result.skipped.find((skip) => skip.where === '.overlay');
+    expect(layer?.reason).toContain('full-page layer');
+    expect(layer?.reason).toContain('built from .modal');
+    expect(result.gaps.map((gap) => gap.reason)).toContain(
+      'spec has no base style block; the root .modal takes its own part styling instead',
+    );
+  });
+
+  it('leaves a layer alone when it holds more than one thing, since then it is laying them out', async () => {
+    const { api } = createFakeApi();
+    const twoInside: ComponentSpec = {
+      ...layered,
+      tree: [...layered.tree!, { selector: '.toast', parent: '.overlay', tag: 'div' }],
+    };
+
+    const { result } = await buildComponent(twoInside, { collectionName: 'boilerplate' }, api);
+
+    expect(result.builtFrom).toBe('.overlay');
+    expect(result.skipped.find((skip) => skip.reason.includes('full-page layer'))).toBeUndefined();
+  });
+
+  it('never steps past the base block, which names the component itself', async () => {
+    const { api } = createFakeApi();
+    const layerIsBase: ComponentSpec = {
+      ...layered,
+      styleBlocks: layered.styleBlocks.map((block) =>
+        block.selector === '.overlay' ? { ...block, kind: 'base' as const } : block,
+      ),
+    };
+
+    const { result } = await buildComponent(layerIsBase, { collectionName: 'boilerplate' }, api);
+
+    expect(result.builtFrom).toBe('.overlay');
+  });
+});
+
+describe('a root that is not the base block', () => {
+  it('takes its own part styling, as Menu\'s popup around .menu does', async () => {
+    const { api, components } = createFakeApi();
+    const popup: ComponentSpec = {
+      specVersion: 2,
+      component: 'Menuish',
+      props: [],
+      tree: [
+        { selector: '.menuPopup', parent: null, tag: 'div' },
+        { selector: '.menu', parent: '.menuPopup', tag: 'ul' },
+      ],
+      styleBlocks: [
+        {
+          selector: '.menuPopup',
+          kind: 'part',
+          ciaCalls: [{ fn: 'color', args: ['surface-default'], property: 'background', state: 'default' }],
+        },
+        {
+          selector: '.menu',
+          kind: 'base',
+          ciaCalls: [{ fn: 'space', args: ['sm'], property: 'padding', state: 'default' }],
+        },
+      ],
+    };
+
+    const { result } = await buildComponent(popup, { collectionName: 'boilerplate' }, api);
+
+    expect(result.builtFrom).toBe('.menuPopup');
+    expect(boundColor(components[0].fills[0])).toBe('surface-default');
+    // And the base block still styles its own element inside.
+    expect(frameNamed(components[0], 'menu')).toBeDefined();
+  });
+});
