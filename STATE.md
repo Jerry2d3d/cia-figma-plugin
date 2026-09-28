@@ -119,8 +119,12 @@ components, so a phone `max-width: 100%` could read as the default and a frame
 called `@media print` could have been built. They now sit on the real block
 marked `condition`, and this builder sets every one aside before reading,
 saying which and under what. Thirteen "unsupported call media-down" gaps go
-with it (80 to 67) and one phone-only binding that had been applied as the
-default.
+with it (80 to 67) and one binding: Timeline's wide-container gap, which had
+been applied as the default. The count hid the larger fix: Footer's content
+had two unconditional gaps, the real one and a phone one listed later, so the
+phone value won and the binding count never moved. A fact corrected without
+any number moving is the seventh failure shape, the mirror of Textarea, and
+the argument for pages a person looks at.
 
 **A reader who only wants what is true now can stop here.**
 

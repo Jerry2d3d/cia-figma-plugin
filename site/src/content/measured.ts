@@ -71,6 +71,15 @@ export interface MeasuredLibrary {
  * token that was being bound as the default), and the spec reports six more
  * gaps of its own (58 to 64).
  *
+ * Upstream then diffed the lost binding against a worktree rather than
+ * reasoning about it (e1e081a). It was Timeline's WIDE-container gap, not a
+ * phone value: the direction was inverted. And the count hid the bigger fix:
+ * Footer's content had two unconditional gaps, the real one and a phone one
+ * listed later, so the phone value won; now there is one, and the binding
+ * count is identical while the value changed. A fact corrected without any
+ * number moving is invisible to this file, which is why the rendered pages
+ * exist.
+ *
  * Why the specs kept moving under this file, found upstream (figma-import-export
  * 560cc97): its own test suite rewrote every spec in output/components on every
  * run, so these figures were a function of who ran what. The writes were
