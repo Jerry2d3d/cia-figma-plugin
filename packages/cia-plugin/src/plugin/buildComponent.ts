@@ -62,9 +62,10 @@ export interface BuildResult {
   /**
    * Library components placed as instances inside this one, by name, once per
    * position. CustomizeModal's footer holds a `<Button>`, and it is the library
-   * Button that is put there, not a frame drawn to look like one. Empty when the
-   * tree names no other component, or none of the named ones is on the page yet
-   * (which is then in `skipped`, saying to build that one first).
+   * Button that is put there, not a frame drawn to look like one. A part set
+   * with a cia type preset holds a `Text` instance of that preset. Empty when
+   * the tree names no other component, or none of the named ones is on the page
+   * yet (which is then in `skipped`, saying to build that one first).
    */
   placed: string[];
 }
@@ -416,6 +417,8 @@ type Op =
       gap?: Variable;
     }
   | { kind: 'fontStyle'; style: string }
+  /** The cia preset a text was set with, kept so the Text library variant of that name can be placed. */
+  | { kind: 'typePreset'; name: string }
   | { kind: 'fontSize'; value: Variable | number }
   | { kind: 'fontWeight'; variable: Variable }
   /** A unitless cia multiplier, applied to Figma as a percentage. */
@@ -1098,7 +1101,8 @@ class Resolver {
       });
       return [];
     }
-    const ops = this.resolveWeight(preset.weight, false, where, signature);
+    const ops: Op[] = [{ kind: 'typePreset', name }];
+    ops.push(...this.resolveWeight(preset.weight, false, where, signature));
     ops.push(...this.resolveFontSize(preset.size, where, signature));
     ops.push(...this.resolveLineHeight(preset.lineHeight, where, signature));
     if (preset.letterSpacing) {
@@ -1823,14 +1827,25 @@ async function buildTree(
   assignment: { prop: string; value: string }[],
   deferredFill: { frame: StyledFrame; axis: 'width' | 'height' }[],
   skipped: BuildSkip[],
-): Promise<{ bindings: number; labelText?: TextNode; built: number; placed: string[] }> {
+): Promise<{
+  bindings: number;
+  labelText?: TextNode;
+  /** The text home when it became a Text instance, so the label can be exposed instead of wired. */
+  labelInstance?: InstanceNode;
+  built: number;
+  placed: string[];
+}> {
   let bindings = 0;
   let built = 0;
   let labelText: TextNode | undefined;
+  let labelInstance: InstanceNode | undefined;
   const placed: string[] = [];
   if (!rootSelector) {
     return { bindings, labelText, built, placed };
   }
+  // Looked up once: the same set serves every node, and a page has one.
+  const textLibrary = api.findLibraryComponent(TEXT_LIBRARY_NAME);
+  let saidBuildTextFirst = false;
 
   /**
    * Places every child of one element, then recurses. A node is built once per
@@ -1888,16 +1903,9 @@ async function buildTree(
       parentFrame.appendChild(frame);
       built += 1;
 
-      const text = api.createText();
       const isTextHome = node.selector === textHome;
-      text.name = isTextHome ? 'label' : layerName(node.selector);
-      frame.appendChild(text);
-      // The first copy carries the component text. A class rendered in two places
-      // must not claim the label twice, or the property would point at one of them
-      // arbitrarily.
-      if (isTextHome && !labelText) {
-        labelText = text;
-      }
+      const textName = isTextHome ? 'label' : layerName(node.selector);
+      const content = isTextHome ? placeholder : layerName(node.selector);
 
       // The element's own styling, then whatever this variant adds to it, so a
       // variant-scoped value wins over the shared one the way a later rule does.
@@ -1905,8 +1913,55 @@ async function buildTree(
         ...(opsBySelector.get(node.selector) ?? []),
         ...assignment.flatMap(({ prop, value }) => opsBySelector.get(`${node.selector}|${prop}=${value}`) ?? []),
       ];
+
+      // A part set with a cia type preset is the library Text at that preset,
+      // placed, so its size, weight and line height are Text's and change in one
+      // place. A raw text node is drawn only when the Text set is not on the page.
+      const preset = lastOp(ops, 'typePreset')?.name;
+      const textVariant = preset && textLibrary ? textVariantFor(textLibrary, preset) : undefined;
+      let text: TextNode | undefined;
+      if (textVariant) {
+        const instance = textVariant.createInstance();
+        instance.name = textName;
+        setTextProperty(instance, content);
+        frame.appendChild(instance);
+        placed.push(TEXT_LIBRARY_NAME);
+        // A colour set on the part is an override on the placed text, the way a
+        // designer would recolour a placed instance. Typography is not touched.
+        const textFill = lastOp(ops, 'textFill');
+        if (textFill) {
+          const inner = instance.children.find((child): child is TextNode => child.type === 'TEXT');
+          if (inner) {
+            inner.fills = [api.setBoundVariableForPaint(solidPaint(), 'color', textFill.variable)];
+            bindings += 1;
+          }
+        }
+        if (isTextHome && !labelInstance) {
+          labelInstance = instance;
+        }
+      } else {
+        if (preset && !saidBuildTextFirst) {
+          saidBuildTextFirst = true;
+          skipped.push({
+            where: node.selector,
+            reason:
+              `not placed: this text is cia's "${preset}" preset, which is a variant of the library Text, and no ` +
+              `component named "${TEXT_LIBRARY_NAME}" is on this page yet; drawn as a plain text node instead. ` +
+              'Build Text first and build this again',
+          });
+        }
+        text = api.createText();
+        text.name = textName;
+        frame.appendChild(text);
+        // The first copy carries the component text. A class rendered in two places
+        // must not claim the label twice, or the property would point at one of them
+        // arbitrarily.
+        if (isTextHome && !labelText) {
+          labelText = text;
+        }
+      }
       // eslint-disable-next-line no-await-in-loop
-      bindings += await applyOps(api, frame, text, isTextHome ? placeholder : layerName(node.selector), ops, deferredFill);
+      bindings += await applyOps(api, frame, text, content, ops, deferredFill);
       // eslint-disable-next-line no-await-in-loop
       await place(node.selector, frame, [...chain, node.selector]);
     }
@@ -1914,7 +1969,39 @@ async function buildTree(
 
   await place(rootSelector, root, [rootSelector]);
 
-  return { bindings, labelText, built, placed };
+  return { bindings, labelText, labelInstance, built, placed };
+}
+
+/**
+ * The name of the Text library set, as `buildText.ts` names it. Stated here
+ * rather than imported because buildText imports this module for its API type,
+ * and a test pins the two spellings together.
+ */
+export const TEXT_LIBRARY_NAME = 'Text';
+
+/**
+ * The Text set's variant for a cia preset, not wrapping. A single line is what a
+ * part in a component is; wrapping is a choice a designer makes on the instance
+ * by switching the variant.
+ */
+function textVariantFor(library: ComponentNode | ComponentSetNode, preset: string): ComponentNode | undefined {
+  if (library.type !== 'COMPONENT_SET') {
+    return undefined;
+  }
+  const wanted = `preset=${preset}, wrap=no`;
+  return library.children.find((child): child is ComponentNode => child.type === 'COMPONENT' && child.name === wanted);
+}
+
+/**
+ * Sets the placed Text's `text` property. The key carries Figma's own id suffix
+ * (`text#12:0`), which is only known from the instance, so it is looked up by
+ * its name rather than assumed.
+ */
+function setTextProperty(instance: InstanceNode, value: string): void {
+  const key = Object.keys(instance.componentProperties).find((name) => name.split('#')[0] === 'text');
+  if (key) {
+    instance.setProperties({ [key]: value });
+  }
 }
 
 /**
@@ -2196,12 +2283,23 @@ function addComponentProperties(
   spec: ComponentSpec,
   owner: ComponentNode | ComponentSetNode,
   texts: TextNode[],
+  /** The label when it is a placed Text instance rather than a text node of this component's own. */
+  labelInstances: InstanceNode[],
   skipped: BuildSkip[],
 ): string[] {
   const added: string[] = [];
 
   const label = textProp(spec);
-  if (label) {
+  if (label && texts.length === 0 && labelInstances.length > 0) {
+    // A component property cannot reach into a placed instance, and copying the
+    // text out would make two places to edit. Exposing the instance puts Text's
+    // own `text` property on this component's panel, which is the same thing a
+    // designer does by hand for a nested instance.
+    labelInstances.forEach((instance) => {
+      instance.isExposedInstance = true;
+    });
+    added.push(`${label.name}: text of the placed Text instance`);
+  } else if (label) {
     // The prop's own default is better placeholder content than the component
     // name: CodeBlock's label really is "Code". Falling back to the component
     // name keeps every instance readable rather than blank.
@@ -2447,6 +2545,7 @@ export async function buildComponent(
   const placeholder = textProp(built)?.default ?? built.component;
   const components: ComponentNode[] = [];
   const texts: TextNode[] = [];
+  const labelInstances: InstanceNode[] = [];
   let bindings = 0;
   const placed = new Set<string>();
 
@@ -2479,6 +2578,9 @@ export async function buildComponent(
       bindings += result.bindings;
       result.placed.forEach((name) => placed.add(name));
       text = text ?? result.labelText;
+      if (result.labelInstance) {
+        labelInstances.push(result.labelInstance);
+      }
     }
     // The root is styled after its children exist, so hugging them is measured
     // against real content rather than an empty frame.
@@ -2516,7 +2618,7 @@ export async function buildComponent(
     node.name = built.component;
   }
 
-  const properties = addComponentProperties(built, node, texts, resolver.skipped);
+  const properties = addComponentProperties(built, node, texts, labelInstances, resolver.skipped);
 
   return {
     node,

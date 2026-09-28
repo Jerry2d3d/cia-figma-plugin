@@ -1,4 +1,5 @@
-import { BuildApi, buildComponent, DEFAULT_STROKE_WEIGHT } from '@/plugin/buildComponent';
+import { BuildApi, TEXT_LIBRARY_NAME, buildComponent, DEFAULT_STROKE_WEIGHT } from '@/plugin/buildComponent';
+import { TEXT_COMPONENT_NAME, TYPE_PRESETS } from '@/plugin/buildText';
 import { ComponentSpec } from '@/shared/componentSpec';
 import buttonSpecJson from '@/__fixtures__/Button.component-spec.json';
 import headingSpecJson from '@/__fixtures__/Heading.component-spec.json';
@@ -29,6 +30,9 @@ class FakeVariable {
 }
 
 class FakeText {
+  /** What a real text node reports, and what the builder finds a placed Text's inner text by. */
+  type = 'TEXT';
+
   name = '';
 
   fontName: FontName = { family: '', style: '' };
@@ -395,9 +399,20 @@ class FakeLibrarySet {
 
   defaultVariant: FakeLibraryComponent;
 
-  constructor(public name: string) {
+  children: FakeLibraryComponent[];
+
+  constructor(public name: string, variants: string[] = []) {
     this.defaultVariant = new FakeLibraryComponent(`${name} default`);
+    this.children = variants.map((variant) => new FakeLibraryComponent(variant));
   }
+}
+
+/** The Text set as buildText makes it: one variant per preset, wrap on and off. */
+function fakeTextSet() {
+  return new FakeLibrarySet(
+    TEXT_COMPONENT_NAME,
+    TYPE_PRESETS.flatMap((preset) => [`preset=${preset.name}, wrap=no`, `preset=${preset.name}, wrap=yes`]),
+  );
 }
 
 class FakeInstance {
@@ -407,10 +422,31 @@ class FakeInstance {
 
   parentFrame: FakeComponent | FakeFrame | null = null;
 
-  /** An instance's insides are the library's; the builder never puts anything here. */
+  isExposedInstance = false;
+
+  /** A placed Text carries one text node; a placed Button's insides are not modelled. */
   children: (FakeFrame | FakeText)[] = [];
 
-  constructor(public mainComponent: FakeLibraryComponent) {}
+  /** Keyed the way Figma keys them, with the id suffix the builder must not assume. */
+  componentProperties: Record<string, { type: string; value: string }> = {};
+
+  constructor(public mainComponent: FakeLibraryComponent) {
+    if (mainComponent.name.startsWith('preset=')) {
+      const inner = new FakeText();
+      inner.name = 'text';
+      this.children = [inner];
+      this.componentProperties = { 'text#42:0': { type: 'TEXT', value: 'Text' } };
+    }
+  }
+
+  setProperties(values: Record<string, string>) {
+    Object.entries(values).forEach(([key, value]) => {
+      if (!(key in this.componentProperties)) {
+        throw new Error(`no component property "${key}" on this instance`);
+      }
+      this.componentProperties[key].value = value;
+    });
+  }
 }
 
 function createFakeApi(
@@ -3502,5 +3538,122 @@ describe('composition: a tree node that is another component', () => {
     expect(components).toHaveLength(1);
     expect(result.placed).toEqual([]);
     expect(result.skipped.filter((skip) => skip.reason.startsWith('not placed'))).toEqual([]);
+  });
+});
+
+describe('composition: text set with a cia preset', () => {
+  // Heading's real shape: a root whose label is `type(heading-2)`.
+  const heading: ComponentSpec = {
+    specVersion: 2,
+    component: 'Headingish',
+    props: [{ name: 'label', optional: false, type: 'string', values: null, default: 'Section' }],
+    tree: [
+      { selector: '.heading', parent: null, tag: 'h2' },
+      { selector: '.label', parent: '.heading', tag: 'span' },
+      { selector: '.count', parent: '.heading', tag: 'span' },
+    ],
+    styleBlocks: [
+      { selector: '.heading', kind: 'base', ciaCalls: [] },
+      {
+        selector: '.label',
+        kind: 'part',
+        ciaCalls: [
+          { fn: 'type', args: ['heading-2'], property: null, state: 'default' },
+          { fn: 'color', args: ['text-primary'], property: 'color', state: 'default' },
+        ],
+      },
+      {
+        selector: '.count',
+        kind: 'part',
+        ciaCalls: [{ fn: 'type', args: ['caption'], property: null, state: 'default' }],
+      },
+    ],
+  };
+
+  const instanceIn = (frame: FakeFrame | FakeComponent) =>
+    frame.children.find((child) => child instanceof FakeInstance) as unknown as FakeInstance | undefined;
+
+  it('names the Text set the way buildText does, so the two cannot drift apart', () => {
+    expect(TEXT_LIBRARY_NAME).toBe(TEXT_COMPONENT_NAME);
+  });
+
+  it('places the Text variant of that preset, with the text as its property', async () => {
+    const textSet = fakeTextSet();
+    const { api, components } = createFakeApi('boilerplate', [], [textSet]);
+
+    const { result } = await buildComponent(heading, { collectionName: 'boilerplate' }, api);
+
+    const label = instanceIn(frameNamed(components[0], 'label')!)!;
+    expect(label.mainComponent.name).toBe('preset=heading-2, wrap=no');
+    expect(label.name).toBe('label');
+    expect(label.componentProperties['text#42:0'].value).toBe('Section');
+    const count = instanceIn(frameNamed(components[0], 'count')!)!;
+    expect(count.mainComponent.name).toBe('preset=caption, wrap=no');
+    expect(count.componentProperties['text#42:0'].value).toBe('count');
+    // No raw text drawn beside either.
+    expect(frameNamed(components[0], 'label')!.children.filter((child) => child instanceof FakeText)).toEqual([]);
+    expect(result.placed).toEqual(['Text']);
+  });
+
+  it('recolours the placed text as an override when the part sets a colour', async () => {
+    const { api, components } = createFakeApi('boilerplate', [], [fakeTextSet()]);
+
+    await buildComponent(heading, { collectionName: 'boilerplate' }, api);
+
+    const label = instanceIn(frameNamed(components[0], 'label')!)!;
+    const inner = label.children[0] as FakeText;
+    expect(boundColor(inner.fills[0])).toBe('text-primary');
+    // And the one without a colour is left as Text made it.
+    const count = instanceIn(frameNamed(components[0], 'count')!)!;
+    expect((count.children[0] as FakeText).fills).toEqual([]);
+  });
+
+  it('exposes the placed Text as the label rather than adding a property that drives nothing', async () => {
+    const { api, components, sets } = createFakeApi('boilerplate', [], [fakeTextSet()]);
+
+    const { result } = await buildComponent(heading, { collectionName: 'boilerplate' }, api);
+
+    const label = instanceIn(frameNamed(components[0], 'label')!)!;
+    expect(label.isExposedInstance).toBe(true);
+    expect(result.properties).toEqual(['label: text of the placed Text instance']);
+    // No TEXT property of the component's own.
+    expect(sets).toHaveLength(0);
+    expect(Object.keys((components[0] as unknown as { properties: Record<string, unknown> }).properties ?? {})).toEqual([]);
+  });
+
+  it('draws a plain text and says to build Text first when the set is not on the page', async () => {
+    const { api, components } = createFakeApi();
+
+    const { result } = await buildComponent(heading, { collectionName: 'boilerplate' }, api);
+
+    expect(instanceIn(frameNamed(components[0], 'label')!)).toBeUndefined();
+    expect(labelOf(components[0]).characters).toBe('Section');
+    expect(labelOf(components[0]).fontSize).toBe(24);
+    expect(result.properties).toEqual(['label: TEXT']);
+    const notPlaced = result.skipped.filter((skip) => skip.reason.startsWith('not placed'));
+    expect(notPlaced).toHaveLength(1);
+    expect(notPlaced[0].reason).toContain('"heading-2" preset');
+    expect(notPlaced[0].reason).toContain('Build Text first');
+  });
+
+  it('leaves a part with no preset as a plain text even when the set is there', async () => {
+    const { api, components } = createFakeApi('boilerplate', [], [fakeTextSet()]);
+    const plain: ComponentSpec = {
+      ...heading,
+      styleBlocks: [
+        { selector: '.heading', kind: 'base', ciaCalls: [] },
+        {
+          selector: '.label',
+          kind: 'part',
+          ciaCalls: [{ fn: 'font-size', args: ['lg'], property: 'font-size', state: 'default' }],
+        },
+      ],
+    };
+
+    const { result } = await buildComponent(plain, { collectionName: 'boilerplate' }, api);
+
+    expect(instanceIn(frameNamed(components[0], 'label')!)).toBeUndefined();
+    expect(result.placed).toEqual([]);
+    expect(result.properties).toEqual(['label: TEXT']);
   });
 });

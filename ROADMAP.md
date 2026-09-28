@@ -122,9 +122,11 @@ Figma's 64-variant cap is met by cutting rather than truncating. **First step
 built 2026-09-28:** a tree node whose tag is a component name is placed as an
 instance of the library piece of that name (from the current page), the batch is
 ordered so the piece is built first, and a missing piece is a frame plus a skip
-saying to build it first. 21 positions in the library place one. Text instances
-for text parts and exposing the placed instance's properties are next. One
-caveat from upstream on the 21: eight are `Link`, and a `Link` inside a
+saying to build it first. A part set with a cia type preset is placed as the
+Text variant of that preset, exposed as the label when it is the label. 27
+positions in the library place a piece; only six components reach text through
+a preset, the rest call `font-size()` and stay raw text, which is a question
+for the pages rather than the tree. One caveat from upstream on the 21: eight are `Link`, and a `Link` inside a
 component is often a plain anchor in the rendered page rather than a library
 instance; the tree cannot tell, the page can. Compare against the pages once
 more than Button is rendered.

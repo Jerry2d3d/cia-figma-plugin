@@ -74,9 +74,14 @@ component (`.resetButton` with tag `Button` in CustomizeModal's footer) is place
 as an instance of the library component of that name from the current page,
 rather than drawn as a frame. A batch is ordered so a component is built after
 what it places. When the library piece is not on the page, a frame is built and
-the skip says "Build Button first". In the dry run, 21 positions across the
-library would place one. Not yet done: Text instances for text parts, and
-exposing a placed instance's own properties on the parent.
+the skip says "Build Button first". A part set with a cia type preset
+(`type(heading-2)`) is placed as the Text library variant of that preset, its
+text as Text's own property; when that part is the component's label, the
+instance is exposed so the label stays editable on the parent, instead of a TEXT
+property that could not reach it. A colour on the part is an override on the
+placed text. In the dry run, 27 positions across the library would place a piece
+(Text counted once per component; only six components set text through a cia
+preset, the rest call `font-size()` directly and stay raw text).
 
 **A reader who only wants what is true now can stop here.**
 

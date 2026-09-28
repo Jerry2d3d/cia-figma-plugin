@@ -366,7 +366,7 @@ describeLibrary('the whole shipped library', () => {
         `${totals.empty} arrive empty, all their styling in children`,
         // Nothing is on the page in a dry run, so these are the positions that
         // would hold a library instance in a real build done in order.
-        `${totals.placements} positions would place a library component`,
+        `${totals.placements} positions would place a library component (Text counted once per component)`,
         // Which sets have variants, so a change in the total can be named.
         `  sets with variants: ${sets.join(', ')}`,
         ...BUCKETS.filter((bucket) => clean[bucket]).map(
