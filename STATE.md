@@ -81,7 +81,11 @@ instance is exposed so the label stays editable on the parent, instead of a TEXT
 property that could not reach it. A colour on the part is an override on the
 placed text. In the dry run, 27 positions across the library would place a piece
 (Text counted once per component; only six components set text through a cia
-preset, the rest call `font-size()` directly and stay raw text).
+preset, the rest call `font-size()` directly and stay raw text). **Text placement proven in
+real Figma by Jerry, 2026-09-28:** Heading level 4 exported as
+`font-size: var(--font-size-5, 20px); font-weight: var(--font-weight-semibold,
+600); line-height: 137.5%; /* 27.5px */`, which is cia's `heading-3` preset,
+exactly what BoilerPlate's Heading maps level 4 to (level 1 is `display`).
 
 **A reader who only wants what is true now can stop here.**
 
