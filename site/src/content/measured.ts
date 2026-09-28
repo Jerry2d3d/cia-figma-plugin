@@ -53,6 +53,12 @@ export interface MeasuredLibrary {
  * And once more when BoilerPlate gained AvatarGroup (4437654) and the export
  * was regenerated: 100 specs, 289 variants, 5725 bindings, 80 build gaps. One
  * component, one variant, eight bindings, one gap, all its own.
+ *
+ * Why the specs kept moving under this file, found upstream (figma-import-export
+ * 560cc97): its own test suite rewrote every spec in output/components on every
+ * run, so these figures were a function of who ran what. The writes were
+ * correct, only unscheduled. Tests there no longer write, so from that commit
+ * on a move in these numbers means a deliberate regeneration.
  */
 export const MEASURED: MeasuredLibrary = {
   specs: 100,

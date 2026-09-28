@@ -123,7 +123,11 @@ built 2026-09-28:** a tree node whose tag is a component name is placed as an
 instance of the library piece of that name (from the current page), the batch is
 ordered so the piece is built first, and a missing piece is a frame plus a skip
 saying to build it first. 21 positions in the library place one. Text instances
-for text parts and exposing the placed instance's properties are next.
+for text parts and exposing the placed instance's properties are next. One
+caveat from upstream on the 21: eight are `Link`, and a `Link` inside a
+component is often a plain anchor in the rendered page rather than a library
+instance; the tree cannot tell, the page can. Compare against the pages once
+more than Button is rendered.
 
 **Decided 2026-09-28: a page per component, read instead of the source.**
 BoilerPlate will render each component into a page from the compiled component,
