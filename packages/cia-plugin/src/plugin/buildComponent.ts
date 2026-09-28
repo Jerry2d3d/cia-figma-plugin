@@ -1869,6 +1869,10 @@ async function buildTree(
   assignment: { prop: string; value: string }[],
   deferredFill: { frame: StyledFrame; axis: 'width' | 'height' }[],
   skipped: BuildSkip[],
+  /** The root's own operations, which live on the base block rather than under its selector. */
+  rootOps: Op[],
+  /** Selectors whose block states a width at all, applied or not; none of them is told to fill. */
+  declaresWidth: Set<string>,
 ): Promise<{
   bindings: number;
   labelText?: TextNode;
@@ -1876,6 +1880,8 @@ async function buildTree(
   labelInstance?: InstanceNode;
   built: number;
   placed: string[];
+  /** What the root stacks like when its block says nothing: from its children's tags. */
+  rootDirection?: 'HORIZONTAL' | 'VERTICAL';
 }> {
   let bindings = 0;
   let built = 0;
@@ -1888,6 +1894,25 @@ async function buildTree(
   // Looked up once: the same set serves every node, and a page has one.
   const textLibrary = api.findLibraryComponent(TEXT_LIBRARY_NAME);
   let saidBuildTextFirst = false;
+
+  const opsFor = (selector: string) => [
+    ...(opsBySelector.get(selector) ?? []),
+    ...assignment.flatMap(({ prop, value }) => opsBySelector.get(`${selector}|${prop}=${value}`) ?? []),
+  ];
+  /**
+   * How an element lays out its children: what its own `flex()` call says, or
+   * else what CSS would do, which is stack block children and flow inline ones.
+   * The root is asked too, since its block is the base block and rarely a flex call.
+   */
+  const directionOf = (selector: string): 'HORIZONTAL' | 'VERTICAL' => {
+    const own = selector === rootSelector ? [...opsFor(selector), ...rootOps] : opsFor(selector);
+    const declared = lastOp(own, 'layout')?.direction;
+    if (declared) {
+      return declared;
+    }
+    const children = tree.filter((node) => !node.modifierOf && positionsOf(node).includes(selector));
+    return children.some((child) => BLOCK_TAGS.has(child.tag)) ? 'VERTICAL' : 'HORIZONTAL';
+  };
 
   /**
    * Places every child of one element, then recurses. A node is built once per
@@ -1951,10 +1976,13 @@ async function buildTree(
 
       // The element's own styling, then whatever this variant adds to it, so a
       // variant-scoped value wins over the shared one the way a later rule does.
-      const ops = [
-        ...(opsBySelector.get(node.selector) ?? []),
-        ...assignment.flatMap(({ prop, value }) => opsBySelector.get(`${node.selector}|${prop}=${value}`) ?? []),
-      ];
+      const ops = opsFor(node.selector);
+      // A block element in a stack spans its parent, the way a footer div spans
+      // a modal without saying so. Only when it states no width of its own, and
+      // deferred like every fill, since the parent's layout is not set yet.
+      if (BLOCK_TAGS.has(node.tag) && directionOf(parentSelector) === 'VERTICAL' && !declaresWidth.has(node.selector)) {
+        deferredFill.push({ frame, axis: 'width' });
+      }
 
       // A part set with a cia type preset is the library Text at that preset,
       // placed, so its size, weight and line height are Text's and change in one
@@ -2003,7 +2031,7 @@ async function buildTree(
         }
       }
       // eslint-disable-next-line no-await-in-loop
-      bindings += await applyOps(api, frame, text, content, ops, deferredFill);
+      bindings += await applyOps(api, frame, text, content, ops, deferredFill, directionOf(node.selector));
       // eslint-disable-next-line no-await-in-loop
       await place(node.selector, frame, [...chain, node.selector]);
     }
@@ -2011,8 +2039,21 @@ async function buildTree(
 
   await place(rootSelector, root, [rootSelector]);
 
-  return { bindings, labelText, labelInstance, built, placed };
+  return { bindings, labelText, labelInstance, built, placed, rootDirection: directionOf(rootSelector) };
 }
+
+/**
+ * Tags CSS lays out as blocks, one below the next. Everything else (span, a,
+ * button, svg, img, input, a placed component) flows inline. This is the
+ * whole of what decides a stack from a row when a block says nothing, so it is
+ * the list a reader should check first when a component comes out sideways.
+ */
+const BLOCK_TAGS = new Set([
+  'div', 'section', 'article', 'aside', 'header', 'footer', 'main', 'nav',
+  'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'dl', 'form',
+  'fieldset', 'legend', 'table', 'figure', 'pre', 'blockquote', 'details',
+  'hr', 'output', 'textarea', 'select',
+]);
 
 /**
  * The name of the Text library set, as `buildText.ts` names it. Stated here
@@ -2107,6 +2148,14 @@ async function applyOps(
    * so setting this in place threw.
    */
   deferredFill?: { frame: StyledFrame; axis: 'width' | 'height' }[],
+  /**
+   * The direction a frame stacks in when its block says nothing, which is what
+   * CSS decides from the children: block elements stack, inline ones flow. The
+   * spec does not carry plain `display: flex; flex-direction: column` today,
+   * only cia's `flex()` call, so this is how a modal's header, tabs and footer
+   * come out one above the other rather than in a row.
+   */
+  defaultDirection: 'HORIZONTAL' | 'VERTICAL' = 'HORIZONTAL',
 ): Promise<number> {
   let bindings = 0;
 
@@ -2254,7 +2303,7 @@ async function applyOps(
   // child, so hugging it is the size the spec implies, and it is also what makes
   // any declared padding visible, since Figma ignores padding without a layout.
   if (component.layoutMode === 'NONE') {
-    component.layoutMode = 'HORIZONTAL';
+    component.layoutMode = defaultDirection;
     component.primaryAxisSizingMode = 'AUTO';
     component.counterAxisSizingMode = 'AUTO';
   }
@@ -2291,6 +2340,23 @@ async function applyOps(
       deferredFill?.push({ frame: component, axis });
     }
   });
+
+  // `width: 100%; max-width: 600px` on a stacking element is CSS for "as wide
+  // as allowed, up to 600". On a canvas nothing contains the component, so the
+  // max is the width it gets, fixed, and the children told to fill have a
+  // width to fill. Left hugging, a vertical frame full of fill-width children
+  // has nothing to measure and collapses.
+  const maxWidth = lastOp(ops, 'sizeLimit', (op) => op.field === 'maxWidth')?.pixels;
+  if (
+    component.layoutMode === 'VERTICAL' &&
+    width === undefined &&
+    maxWidth !== null &&
+    maxWidth !== undefined &&
+    lastOp(ops, 'fillContainer', (op) => op.axis === 'width')
+  ) {
+    component.counterAxisSizingMode = 'FIXED';
+    component.resize(maxWidth, component.height);
+  }
 
   // Applied after any resize, so a max that contradicts a stated width still wins,
   // the same way CSS resolves it.
@@ -2494,6 +2560,13 @@ export async function buildComponent(
   }
   const opsByBlock = new Map<StyleBlock, Op[]>();
   const opsBySelector = new Map<string, Op[]>();
+  // A stated width, whether or not it could be applied (70% cannot), means the
+  // element chose its size, so the block-spans-its-parent rule leaves it alone.
+  const declaresWidth = new Set(
+    built.styleBlocks
+      .filter((block) => (block.dimensions ?? []).some((dim) => dim.property === 'width' && dim.state === 'default'))
+      .map((block) => block.selector),
+  );
   let unbuiltPartCalls = 0;
   built.styleBlocks.forEach((block) => {
     if (block.kind === 'part') {
@@ -2608,6 +2681,7 @@ export async function buildComponent(
     const component = api.createComponent();
     component.name = plan.name;
     let text: TextNode | undefined;
+    let rootDirection: 'HORIZONTAL' | 'VERTICAL' = 'HORIZONTAL';
     if (!textHome) {
       text = api.createText();
       text.name = 'label';
@@ -2625,13 +2699,14 @@ export async function buildComponent(
       // The skip for a missing library piece is worth saying once, not once per
       // variant, so only the first plan's are kept.
       const treeSkips: BuildSkip[] = [];
-      const result = await buildTree(api, component, treeNodes, rootSelector, opsBySelector, placeholder, textHome, plan.assignment, deferredFill, treeSkips);
+      const result = await buildTree(api, component, treeNodes, rootSelector, opsBySelector, placeholder, textHome, plan.assignment, deferredFill, treeSkips, ops, declaresWidth);
       if (plan === plans[0]) {
         resolver.skipped.push(...treeSkips);
       }
       bindings += result.bindings;
       result.placed.forEach((name) => placed.add(name));
       text = text ?? result.labelText;
+      rootDirection = result.rootDirection ?? rootDirection;
       if (result.labelInstance) {
         labelInstances.push(result.labelInstance);
       }
@@ -2639,7 +2714,7 @@ export async function buildComponent(
     // The root is styled after its children exist, so hugging them is measured
     // against real content rather than an empty frame.
     // eslint-disable-next-line no-await-in-loop
-    bindings += await applyOps(api, component, text, placeholder, ops, deferredFill);
+    bindings += await applyOps(api, component, text, placeholder, ops, deferredFill, rootDirection);
     // Every frame now has its layout, so a child can be told to fill its parent.
     // The root itself is never filled: it has no parent to fill.
     deferredFill.forEach(({ frame, axis }) => {

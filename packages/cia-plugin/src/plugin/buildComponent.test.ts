@@ -3157,7 +3157,8 @@ describe('a child that fills its parent', () => {
     // assertion. The root gets its layout after its children are built.
     await buildComponent(filling('100%'), { collectionName: 'boilerplate' }, api);
 
-    expect(components[0].layoutMode).toBe('HORIZONTAL');
+    // A div holding a div stacks, since 2026-09-28 (CustomizeModal came out as a row).
+    expect(components[0].layoutMode).toBe('VERTICAL');
   });
 
   it('still refuses a proportion, because Figma has fill or fixed and nothing between', async () => {
@@ -3178,7 +3179,7 @@ describe('a child that fills its parent', () => {
     await buildComponent(spec, { collectionName: 'boilerplate' }, api);
 
     // Reaching here means nothing tried to set a sizing mode on the root.
-    expect(components[0].layoutMode).toBe('HORIZONTAL');
+    expect(components[0].layoutMode).toBe('VERTICAL');
   });
 });
 
@@ -3773,5 +3774,108 @@ describe('a root that is not the base block', () => {
     expect(boundColor(components[0].fills[0])).toBe('surface-default');
     // And the base block still styles its own element inside.
     expect(frameNamed(components[0], 'menu')).toBeDefined();
+  });
+});
+
+describe('layout when a block says nothing about it', () => {
+  // CustomizeModal's shape: a modal of block children, a footer of buttons.
+  const modal: ComponentSpec = {
+    specVersion: 2,
+    component: 'Modalish',
+    props: [],
+    tree: [
+      { selector: '.modal', parent: null, tag: 'div' },
+      { selector: '.header', parent: '.modal', tag: 'header' },
+      { selector: '.content', parent: '.modal', tag: 'div' },
+      { selector: '.footer', parent: '.modal', tag: 'footer' },
+      { selector: '.cancel', parent: '.footer', tag: 'button' },
+      { selector: '.confirm', parent: '.footer', tag: 'button' },
+    ],
+    styleBlocks: [
+      {
+        selector: '.modal',
+        kind: 'base',
+        ciaCalls: [{ fn: 'color', args: ['surface-default'], property: 'background', state: 'default' }],
+        dimensions: [
+          { property: 'width', value: '100%', state: 'default' },
+          { property: 'max-width', value: '600px', state: 'default' },
+        ],
+      },
+      {
+        selector: '.footer',
+        kind: 'part',
+        ciaCalls: [{ fn: 'space', args: ['md'], property: 'gap', state: 'default' }],
+      },
+    ],
+  };
+
+  it('stacks block children vertically and flows inline ones in a row', async () => {
+    const { api, components } = createFakeApi();
+
+    await buildComponent(modal, { collectionName: 'boilerplate' }, api);
+
+    expect(components[0].layoutMode).toBe('VERTICAL');
+    expect(frameNamed(components[0], 'footer')!.layoutMode).toBe('HORIZONTAL');
+  });
+
+  it('lets a block child span a vertical parent, and leaves inline children hugging', async () => {
+    const { api, components } = createFakeApi();
+
+    await buildComponent(modal, { collectionName: 'boilerplate' }, api);
+
+    const footer = frameNamed(components[0], 'footer')!;
+    expect(footer.layoutSizingHorizontal).toBe('FILL');
+    expect(frameNamed(components[0], 'header')!.layoutSizingHorizontal).toBe('FILL');
+    expect(frameNamed(footer, 'cancel')!.layoutSizingHorizontal).toBe('HUG');
+  });
+
+  it('gives a stacking root with width 100% its max-width, so the fills have a width to fill', async () => {
+    const { api, components } = createFakeApi();
+
+    await buildComponent(modal, { collectionName: 'boilerplate' }, api);
+
+    expect(components[0].counterAxisSizingMode).toBe('FIXED');
+    expect(components[0].width).toBe(600);
+  });
+
+  it('still obeys an explicit flex() call over the tag rule', async () => {
+    const { api, components } = createFakeApi();
+    const row: ComponentSpec = {
+      ...modal,
+      styleBlocks: [
+        {
+          selector: '.modal',
+          kind: 'base',
+          ciaCalls: [{ fn: 'flex', args: ['$justify: between'], property: 'layout', state: 'default' }],
+        },
+      ],
+    };
+
+    await buildComponent(row, { collectionName: 'boilerplate' }, api);
+
+    expect(components[0].layoutMode).toBe('HORIZONTAL');
+    // In a row a block child does not fill the width.
+    expect(frameNamed(components[0], 'footer')!.layoutSizingHorizontal).toBe('HUG');
+  });
+
+  it('does not fill a block child that states its own width', async () => {
+    const { api, components } = createFakeApi();
+    const sized: ComponentSpec = {
+      ...modal,
+      styleBlocks: [
+        ...modal.styleBlocks,
+        {
+          selector: '.content',
+          kind: 'part',
+          ciaCalls: [],
+          dimensions: [{ property: 'width', value: '200px', state: 'default' }],
+        },
+      ],
+    };
+
+    await buildComponent(sized, { collectionName: 'boilerplate' }, api);
+
+    expect(frameNamed(components[0], 'content')!.layoutSizingHorizontal).toBe('HUG');
+    expect(frameNamed(components[0], 'content')!.width).toBe(200);
   });
 });

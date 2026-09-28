@@ -93,7 +93,14 @@ modal inside it, and with no base block the root was unstyled. Two rules now: a
 `z()` layer holding exactly one thing is stepped inside (the page draws the
 scrim, the component is what it holds), and a root that is not the base block
 takes its own part styling. Bindings 5725 to 5782, one fewer component arriving
-empty. Still to find out from Jerry what else looked wrong in that build.
+empty. Jerry's second look: the modal came out as a ROW and the footer hugged
+its buttons. Cause upstream: the spec carries cia calls and dimensions but not
+plain `display: flex; flex-direction: column`, so the builder's default row
+applied. Asked upstream for a `layout` field. Meanwhile CSS's own rules apply
+here: a frame whose children are block tags stacks vertically, a block child of
+a vertical frame fills its width unless it states one, and a stacking root with
+`width: 100%` and a `max-width` takes the max as its fixed width so the fills
+have something to fill. An explicit `flex()` call still wins.
 
 **A reader who only wants what is true now can stop here.**
 
