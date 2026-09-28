@@ -168,6 +168,8 @@ class FakeFrame {
 
   layoutWrap = 'NO_WRAP';
 
+  componentPropertyReferences: Record<string, string> | null = null;
+
   /** Set by whoever appends it, so the strict sizing check below can look up. */
   parentFrame: FakeComponent | FakeFrame | null = null;
 
@@ -428,6 +430,8 @@ class FakeInstance {
 
   isExposedInstance = false;
 
+  componentPropertyReferences: Record<string, string> | null = null;
+
   /** A placed Text carries one text node; a placed Button's insides are not modelled. */
   children: (FakeFrame | FakeText)[] = [];
 
@@ -679,10 +683,14 @@ describe('buildComponent', () => {
 
     const { result } = await buildComponent(buttonSpec, { collectionName: 'boilerplate' }, api);
 
-    expect(result.properties).toEqual(['label: TEXT', 'disabled: BOOLEAN']);
+    // `icon` is a slot prop; the tree has a `.icon` part, so it is a flag over
+    // that part, hidden by default, since 2026-09-28 (Jerry: "can turn the icon
+    // on or off, with a placeholder for it").
+    expect(result.properties).toEqual(['label: TEXT', 'disabled: BOOLEAN', 'icon: BOOLEAN, shows .icon']);
     expect(sets[0].properties).toEqual({
       label: { type: 'TEXT', defaultValue: 'Button' },
       disabled: { type: 'BOOLEAN', defaultValue: false },
+      icon: { type: 'BOOLEAN', defaultValue: false },
     });
     // Every variant's label follows the set's TEXT property.
     components.forEach((component) => {
@@ -4115,5 +4123,103 @@ describe('a declaration under a media query or another at-rule', () => {
       'display: none under @media print skipped: built for the default condition only',
     ]);
     expect(conditional.every((skip) => skip.where === '.modal')).toBe(true);
+  });
+});
+
+describe('a flag that shows or hides a part', () => {
+  const alert: ComponentSpec = {
+    specVersion: 2,
+    component: 'Alertish',
+    props: [
+      { name: 'dismissible', optional: true, type: 'boolean', values: null, default: 'true', controls: ['.alertDismiss'] },
+      { name: 'loud', optional: true, type: 'boolean', values: null, default: 'false' },
+      { name: 'icon', optional: true, type: 'React.ReactNode', values: null },
+      { name: 'children', optional: false, type: 'React.ReactNode', values: null },
+    ],
+    tree: [
+      { selector: '.alert', parent: null, tag: 'div' },
+      { selector: '.icon', parent: '.alert', tag: 'span' },
+      { selector: '.message', parent: '.alert', tag: 'p' },
+      { selector: '.alertDismiss', parent: '.alert', tag: 'button' },
+    ],
+    styleBlocks: [{ selector: '.alert', kind: 'base', ciaCalls: [] }],
+  };
+
+  it('wires a boolean with stated controls to the visibility of those parts', async () => {
+    const { api, components, sets } = createFakeApi();
+
+    const { result } = await buildComponent(alert, { collectionName: 'boilerplate' }, api);
+
+    expect(sets).toHaveLength(0);
+    const dismiss = frameNamed(components[0], 'alertDismiss')!;
+    expect(dismiss.componentPropertyReferences?.visible).toMatch(/^dismissible#/);
+    expect(result.properties).toContain('dismissible: BOOLEAN, shows .alertDismiss');
+    // Nothing says it drives nothing, because it does.
+    expect(result.skipped.find((skip) => skip.reason.includes('"dismissible"'))).toBeUndefined();
+  });
+
+  it('still adds a boolean with no known parts, and says it drives nothing', async () => {
+    const { api } = createFakeApi();
+
+    const { result } = await buildComponent(alert, { collectionName: 'boilerplate' }, api);
+
+    expect(result.properties).toContain('loud: BOOLEAN');
+    expect(result.skipped).toContainEqual({
+      where: 'props',
+      reason: 'boolean property "loud" added for read-back but drives nothing visually in v1',
+    });
+  });
+
+  it('takes an optional slot prop as a flag over the part with its name, hidden by default, and says so', async () => {
+    const { api, components } = createFakeApi();
+
+    const { result } = await buildComponent(alert, { collectionName: 'boilerplate' }, api);
+
+    const icon = frameNamed(components[0], 'icon')!;
+    expect(icon.componentPropertyReferences?.visible).toMatch(/^icon#/);
+    expect(result.properties).toContain('icon: BOOLEAN, shows .icon');
+    expect((components[0] as unknown as { properties: Record<string, { defaultValue: unknown }> }).properties.icon.defaultValue).toBe(false);
+    expect(result.skipped).toContainEqual({
+      where: 'props',
+      reason: 'icon: a slot prop, taken to show .icon because the part has its name; the rendered page will state it',
+    });
+    // A required slot (children) is not a flag: it is the text prop, as before, never a BOOLEAN.
+    expect(result.properties.filter((entry) => entry.startsWith('children'))).toEqual(['children: TEXT']);
+  });
+
+  it('wires every variant, since the property lives on the set', async () => {
+    const { api, components, sets } = createFakeApi();
+    const withVariants: ComponentSpec = {
+      ...alert,
+      props: [...alert.props, { name: 'tone', optional: true, type: 'enum', values: ['info', 'error'], default: 'info' }],
+      styleBlocks: [
+        { selector: '.alert', kind: 'base', ciaCalls: [] },
+        { selector: '.info', kind: 'variant', prop: 'tone', value: 'info', ciaCalls: [{ fn: 'color', args: ['surface-default'], property: 'background', state: 'default' }] },
+        { selector: '.error', kind: 'variant', prop: 'tone', value: 'error', ciaCalls: [{ fn: 'color', args: ['surface-muted'], property: 'background', state: 'default' }] },
+      ],
+    };
+
+    await buildComponent(withVariants, { collectionName: 'boilerplate' }, api);
+
+    expect(sets).toHaveLength(1);
+    components.forEach((component) => {
+      expect(frameNamed(component, 'alertDismiss')!.componentPropertyReferences?.visible).toMatch(/^dismissible#/);
+    });
+  });
+
+  it('says when a controlled part was not built rather than pretending the flag works', async () => {
+    const { api } = createFakeApi();
+    const dangling: ComponentSpec = {
+      ...alert,
+      props: [{ name: 'dismissible', optional: true, type: 'boolean', values: null, default: 'true', controls: ['.nowhere'] }],
+    };
+
+    const { result } = await buildComponent(dangling, { collectionName: 'boilerplate' }, api);
+
+    expect(result.properties).toContain('dismissible: BOOLEAN');
+    expect(result.skipped).toContainEqual({
+      where: 'props',
+      reason: '"dismissible" controls .nowhere, which was not built, so the property cannot show or hide it',
+    });
   });
 });

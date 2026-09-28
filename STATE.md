@@ -126,6 +126,17 @@ phone value won and the binding count never moved. A fact corrected without
 any number moving is the seventh failure shape, the mirror of Textarea, and
 the argument for pages a person looks at.
 
+**Flags now drive visibility** (2026-09-28, Jerry: "can turn the icon on or
+off, with a placeholder"). A boolean prop whose spec says which parts it
+guards (`controls`, 60 of them) is a BOOLEAN property wired to those parts'
+`visible`, across every variant. A slot prop such as Button's `icon: ReactNode`
+is a flag too, present or absent, and the source scanner cannot see what it
+guards; when the tree has a part of the same name it is taken as the part,
+hidden by default, and the skip list says it was matched by name until the
+rendered page states it. Button's panel now reads `icon: BOOLEAN, shows .icon`;
+the `.icon` frame is the placeholder. A boolean with no known parts is still
+added and still says it drives nothing.
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)

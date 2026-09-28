@@ -2041,14 +2041,20 @@ async function buildTree(
   placed: string[];
   /** What the root stacks like when its block says nothing: from its children's tags. */
   rootDirection?: 'HORIZONTAL' | 'VERTICAL';
+  nodesBySelector: Map<string, SceneNode[]>;
 }> {
   let bindings = 0;
   let built = 0;
   let labelText: TextNode | undefined;
   let labelInstance: InstanceNode | undefined;
   const placed: string[] = [];
+  /** Every node built for a selector, one per position, so a flag can show or hide all of them. */
+  const nodesBySelector = new Map<string, SceneNode[]>();
+  const record = (selector: string, node: SceneNode) => {
+    nodesBySelector.set(selector, [...(nodesBySelector.get(selector) ?? []), node]);
+  };
   if (!rootSelector) {
-    return { bindings, labelText, built, placed };
+    return { bindings, labelText, built, placed, nodesBySelector };
   }
   // Looked up once: the same set serves every node, and a page has one.
   const textLibrary = api.findLibraryComponent(TEXT_LIBRARY_NAME);
@@ -2112,6 +2118,7 @@ async function buildTree(
           const instance = source.createInstance();
           instance.name = layerName(node.selector);
           parentFrame.appendChild(instance);
+          record(node.selector, instance);
           placed.push(library);
           built += 1;
           continue;
@@ -2127,6 +2134,7 @@ async function buildTree(
       const frame = api.createFrame();
       frame.name = layerName(node.selector);
       parentFrame.appendChild(frame);
+      record(node.selector, frame);
       built += 1;
 
       const isTextHome = node.selector === textHome;
@@ -2219,7 +2227,7 @@ async function buildTree(
 
   await place(rootSelector, root, [rootSelector]);
 
-  return { bindings, labelText, labelInstance, built, placed, rootDirection: directionOf(rootSelector) };
+  return { bindings, labelText, labelInstance, built, placed, rootDirection: directionOf(rootSelector), nodesBySelector };
 }
 
 /**
@@ -2662,6 +2670,9 @@ function addComponentProperties(
   texts: TextNode[],
   /** The label when it is a placed Text instance rather than a text node of this component's own. */
   labelInstances: InstanceNode[],
+  /** Every built node by the selector it came from, across all variants. */
+  nodesBySelector: Map<string, SceneNode[]>,
+  tree: PartTreeNode[],
   skipped: BuildSkip[],
 ): string[] {
   const added: string[] = [];
@@ -2687,16 +2698,75 @@ function addComponentProperties(
     added.push(`${label.name}: TEXT`);
   }
 
+  /**
+   * A flag that shows or hides parts becomes a BOOLEAN property wired to those
+   * parts' visibility, so switching it off in Figma removes what switching it
+   * off in code removes. The spec says which parts for 60 booleans. A slot prop
+   * (`icon: ReactNode`) is a flag too, present or not, and the source scanner
+   * cannot see what it guards; when the tree has a part of the same name, that
+   * is taken as the part, and said so, until the rendered page states it.
+   */
+  const wire = (prop: ComponentProp, controls: string[], defaultValue: boolean, how: string) => {
+    const id = owner.addComponentProperty(prop.name, 'BOOLEAN', defaultValue);
+    const shown: string[] = [];
+    const missing: string[] = [];
+    controls.forEach((selector) => {
+      const nodes = nodesBySelector.get(selector) ?? [];
+      if (nodes.length === 0) {
+        missing.push(selector);
+        return;
+      }
+      nodes.forEach((node) => {
+        node.componentPropertyReferences = { ...(node.componentPropertyReferences ?? {}), visible: id };
+      });
+      shown.push(selector);
+    });
+    added.push(`${prop.name}: BOOLEAN${shown.length > 0 ? `, shows ${shown.join(', ')}` : ''}`);
+    if (how) {
+      skipped.push({ where: 'props', reason: `${prop.name}: ${how}` });
+    }
+    missing.forEach((selector) => {
+      skipped.push({
+        where: 'props',
+        reason: `"${prop.name}" controls ${selector}, which was not built, so the property cannot show or hide it`,
+      });
+    });
+  };
+
   spec.props
     .filter((prop) => prop.type === 'boolean')
     .forEach((prop) => {
       const defaultValue = prop.default === 'true';
+      if (prop.controls && prop.controls.length > 0) {
+        wire(prop, prop.controls, defaultValue, '');
+        return;
+      }
       owner.addComponentProperty(prop.name, 'BOOLEAN', defaultValue);
       added.push(`${prop.name}: BOOLEAN`);
       skipped.push({
         where: 'props',
         reason: `boolean property "${prop.name}" added for read-back but drives nothing visually in v1`,
       });
+    });
+
+  spec.props
+    .filter((prop) => prop.type.includes('ReactNode') && prop.optional)
+    .forEach((prop) => {
+      const stated = prop.controls && prop.controls.length > 0 ? prop.controls : null;
+      const byName = tree.find((node) => !node.modifierOf && layerName(node.selector).toLowerCase() === prop.name.toLowerCase());
+      const controls = stated ?? (byName ? [byName.selector] : null);
+      if (!controls) {
+        return;
+      }
+      // Optional and absent by default, so the part starts hidden, as it renders.
+      wire(
+        prop,
+        controls,
+        false,
+        stated
+          ? ''
+          : `a slot prop, taken to show ${controls[0]} because the part has its name; the rendered page will state it`,
+      );
     });
 
   return added;
@@ -2945,6 +3015,7 @@ export async function buildComponent(
   const components: ComponentNode[] = [];
   const texts: TextNode[] = [];
   const labelInstances: InstanceNode[] = [];
+  const nodesBySelector = new Map<string, SceneNode[]>();
   let bindings = 0;
   const placed = new Set<string>();
 
@@ -2984,6 +3055,9 @@ export async function buildComponent(
       result.placed.forEach((name) => placed.add(name));
       text = text ?? result.labelText;
       rootDirection = result.rootDirection ?? rootDirection;
+      result.nodesBySelector.forEach((nodes, selector) => {
+        nodesBySelector.set(selector, [...(nodesBySelector.get(selector) ?? []), ...nodes]);
+      });
       if (result.labelInstance) {
         labelInstances.push(result.labelInstance);
       }
@@ -3024,7 +3098,7 @@ export async function buildComponent(
     node.name = built.component;
   }
 
-  const properties = addComponentProperties(built, node, texts, labelInstances, resolver.skipped);
+  const properties = addComponentProperties(built, node, texts, labelInstances, nodesBySelector, tree ?? [], resolver.skipped);
 
   return {
     node,
