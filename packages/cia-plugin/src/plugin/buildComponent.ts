@@ -1040,6 +1040,19 @@ class Resolver {
     switch (call.fn) {
       case 'color':
         return this.resolvePaint(call.args[0], call, where, signature);
+      // `color-static(x)` returns the light theme's value as a literal, so in
+      // CSS it is baked at compile time and never follows a theme. Bound here
+      // anyway, for the same reason `radius-raw` is: the colour it names is the
+      // same token, and a baked value would be one theme's colour in all ten.
+      // Said, because in dark mode Figma will now differ from the code.
+      case 'color-static':
+        this.skipped.push({
+          where,
+          reason:
+            `${signature} is the light theme's value baked into the CSS; bound to ${call.args[0]} here so it ` +
+            'follows the theme in Figma, where the code would not',
+        });
+        return this.resolvePaint(call.args[0], call, where, signature);
       // cia's `brand(x)` resolves to `var(--brand-x)`, a colour like any other.
       case 'brand':
         return this.resolvePaint(`brand-${call.args[0]}`, call, where, signature);
@@ -2967,12 +2980,19 @@ export async function buildComponent(
 
   if (!built.styleBlocks.some((block) => block.kind === 'base')) {
     const rootHasOwn = rootSelector !== null && built.styleBlocks.some((block) => block.selector === rootSelector);
-    resolver.gaps.push({
-      where: 'contract',
-      reason: rootHasOwn
-        ? `spec has no base style block; the root ${rootSelector} takes its own part styling instead`
-        : 'spec has no base style block, so the component is built unstyled',
-    });
+    if (rootHasOwn) {
+      // Nothing is wrong: the component has no class of its own name, and its
+      // top element's block is what styles the root. A note, not a gap.
+      resolver.skipped.push({
+        where: 'contract',
+        reason: `spec has no base style block; the root ${rootSelector} takes its own part styling instead`,
+      });
+    } else {
+      resolver.gaps.push({
+        where: 'contract',
+        reason: 'spec has no base style block, so the component is built unstyled',
+      });
+    }
   }
 
   // A spec with enum props but no `variant` blocks means the producer could not

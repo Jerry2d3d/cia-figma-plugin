@@ -3722,9 +3722,11 @@ describe('a component whose top is a full-page layer', () => {
     const layer = result.skipped.find((skip) => skip.where === '.overlay');
     expect(layer?.reason).toContain('full-page layer');
     expect(layer?.reason).toContain('built from .modal');
-    expect(result.gaps.map((gap) => gap.reason)).toContain(
+    // A note rather than a gap, since nothing is wrong: Jerry read it as an error.
+    expect(result.skipped.map((skip) => skip.reason)).toContain(
       'spec has no base style block; the root .modal takes its own part styling instead',
     );
+    expect(result.gaps.map((gap) => gap.reason)).not.toContainEqual(expect.stringContaining('no base style block'));
   });
 
   it('leaves a layer alone when it holds more than one thing, since then it is laying them out', async () => {
@@ -4220,6 +4222,35 @@ describe('a flag that shows or hides a part', () => {
     expect(result.skipped).toContainEqual({
       where: 'props',
       reason: '"dismissible" controls .nowhere, which was not built, so the property cannot show or hide it',
+    });
+  });
+});
+
+describe('color-static, the colour cia bakes in', () => {
+  it('binds the token it names and says that Figma will follow the theme where the code does not', async () => {
+    const { api, components } = createFakeApi();
+    const spec: ComponentSpec = {
+      specVersion: 2,
+      component: 'Staticish',
+      props: [],
+      styleBlocks: [
+        {
+          selector: '.error',
+          kind: 'base',
+          ciaCalls: [{ fn: 'color-static', args: ['surface-muted'], property: 'background', state: 'default' }],
+        },
+      ],
+    };
+
+    const { result } = await buildComponent(spec, { collectionName: 'boilerplate' }, api);
+
+    expect(boundColor(components[0].fills[0])).toBe('surface-muted');
+    expect(result.gaps).toEqual([]);
+    expect(result.skipped).toContainEqual({
+      where: '.error',
+      reason:
+        "color-static(surface-muted) is the light theme's value baked into the CSS; bound to surface-muted here so it " +
+        'follows the theme in Figma, where the code would not',
     });
   });
 });
