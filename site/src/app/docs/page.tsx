@@ -157,10 +157,13 @@ export default function DocsPage() {
                 edit its text in the right panel. heading-1 should be 30px bold, body 16px regular.
               </Alert>
               <p className={styles.body}>
-                If you exported the tokens fresh in Part 1, the panel should report every size,
-                weight and line height as bound, because the export now carries the whole type
-                scale. If it lists values set as plain numbers instead, the token file is from
-                before that landed: re-export and build Text again.
+                If you exported the tokens fresh in Part 1, the panel should report every size
+                and weight as bound, because the export now carries the whole type scale. If it
+                lists sizes set as plain numbers instead, the token file is from before that
+                landed: re-export and build Text again. Line height and letter spacing are set as
+                a percentage of the size and never bound: Figma applies a bound number to those
+                fields in pixels, which the first real run showed as 18px type on a 150px line.
+                Check heading-4 in Dev Mode: the line height should read 27px, 150%.
               </p>
             </div>
           </div>

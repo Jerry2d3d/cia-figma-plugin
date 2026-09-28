@@ -8,11 +8,18 @@
  * size to. This is the same idea built from cia's own presets, with cia's own
  * values, so what a designer places is what the code renders.
  *
- * Every typographic field is BOUND to a variable when the collection has one and
+ * Size and weight are BOUND to a variable when the collection has one and
  * written as a number when it does not, with the number reported as unable to
- * follow a theme. Today the collection carries one step per axis, so most of
- * these are numbers; the day the derived tokens land upstream, the same build
- * binds them all and nothing here changes.
+ * follow a theme.
+ *
+ * Line height and letter spacing are NEVER bound, and this was learned in real
+ * Figma rather than assumed. Figma applies a number variable bound to either
+ * field in PIXELS, whatever unit the node held before: heading-4 bound to a
+ * `line-height-4` holding 150 came out at 18px type with a 150px line height,
+ * and Dev Mode printed `line-height: var(--line-height-4, 150px)`, 833%.
+ * A fake that kept the node's PERCENT unit passed every test and was wrong. So
+ * both are set as a percentage of the size, which is what cia means by them
+ * and what keeps 30px type at 36 and 60px at 74 without a token per preset.
  *
  * Presets are copied from css-is-awesome's `$_type-scale`, sizes from
  * `$font-sizes`, line heights from `$line-heights` and spacing from
@@ -71,6 +78,12 @@ export interface TextBuildResult {
   bindings: number;
   /** Values applied as numbers because no variable exists to bind. */
   unthemeable: string[];
+  /**
+   * Fields set as a percentage and deliberately not bound, with the reason.
+   * Distinct from `unthemeable`: those bind the day a token exists, these
+   * never will, because Figma would apply the bound number in pixels.
+   */
+  notBindable: string[];
   /** The collection has no text colour, so instances start black. */
   gaps: string[];
 }
@@ -158,30 +171,14 @@ export async function buildTextComponent(
         unthemeable.add(`font-weight-${preset.weight} (${preset.weightValue})`);
       }
 
-      // Line height and spacing are percentages, because a unitless multiplier
-      // has no Figma unit and 1.25 is exactly 125%.
+      // Line height and spacing are percentages of the size and are NOT bound,
+      // even when the collection carries `line-height-4` or `letter-spacing-wider`.
+      // Figma applies a bound number to these fields in pixels (see the header),
+      // so binding 150 makes a 150px line, not 150%. A percentage follows the
+      // size on its own, which is the behaviour cia's multiplier describes.
       text.lineHeight = { value: preset.lineHeightPercent, unit: 'PERCENT' };
-      // The numbered step ONLY, never its alias. cia declares `line-height-normal`
-      // as the multiplier 1.5 and the derived `line-height-4` as the percentage
-      // 150, and both sit in the same file. Bound to a node whose unit is PERCENT,
-      // the alias reads as 1.5%. A test on the token file pins this hazard.
-      const lineHeightVariable = byName.get(`line-height-${preset.lineHeightStep}`);
-      if (lineHeightVariable) {
-        text.setBoundVariable('lineHeight', lineHeightVariable);
-        bindings += 1;
-      } else {
-        unthemeable.add(`line-height-${preset.lineHeightStep} (${preset.lineHeightPercent}%)`);
-      }
-
       if (preset.letterSpacing) {
         text.letterSpacing = { value: preset.letterSpacing.percent, unit: 'PERCENT' };
-        const spacingVariable = byName.get(`letter-spacing-${preset.letterSpacing.key}`);
-        if (spacingVariable) {
-          text.setBoundVariable('letterSpacing', spacingVariable);
-          bindings += 1;
-        } else {
-          unthemeable.add(`letter-spacing-${preset.letterSpacing.key} (${preset.letterSpacing.percent}%)`);
-        }
       }
       if (preset.uppercase) {
         text.textCase = 'UPPER';
@@ -223,6 +220,10 @@ export async function buildTextComponent(
       properties: ['text: TEXT'],
       bindings,
       unthemeable: [...unthemeable].sort(),
+    notBindable: [
+      'line height: set as a percentage of the size, not bound. Figma applies a bound number in pixels, so 150 would be a 150px line.',
+      'letter spacing: set as a percentage, not bound, for the same reason.',
+    ],
       gaps,
     },
   };

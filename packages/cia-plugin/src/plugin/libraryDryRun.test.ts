@@ -284,6 +284,7 @@ describeLibrary('the whole shipped library', () => {
     expect(files.length).toBeGreaterThan(0);
 
     const totals = { variants: 0, bindings: 0, gaps: 0, skips: 0, unthemeable: 0, empty: 0 };
+    const sets: string[] = [];
     const shapes = new Map<string, number>();
     const invalid: string[] = [];
     const builtFromWrongElement: string[] = [];
@@ -303,6 +304,9 @@ describeLibrary('the whole shipped library', () => {
       const { result } = await buildComponent(spec, { collectionName: 'cia' }, api);
 
       totals.variants += result.variantNames.length;
+      if (result.variantNames.length > 1) {
+        sets.push(`${result.component} ${result.variantNames.length}`);
+      }
       totals.bindings += result.bindings;
       totals.gaps += result.gaps.length;
       totals.skips += result.skipped.length;
@@ -356,6 +360,8 @@ describeLibrary('the whole shipped library', () => {
         `${files.length} specs -> ${totals.variants} variants, ${totals.bindings} bindings`,
         `${totals.gaps} gaps, ${totals.skips} skips (${totals.unthemeable} applied but unthemeable)`,
         `${totals.empty} arrive empty, all their styling in children`,
+        // Which sets have variants, so a change in the total can be named.
+        `  sets with variants: ${sets.join(', ')}`,
         ...BUCKETS.filter((bucket) => clean[bucket]).map(
           (bucket) => `  ${bucket}: ${clean[bucket].zero} of ${clean[bucket].n} with zero gaps`,
         ),

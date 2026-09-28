@@ -105,8 +105,10 @@ governs.
 
 **Text component** (2026-09-28): the first library primitive. One variant per
 cia type preset, display down to overline, each with and without wrapping, the
-text as a property. Size, weight, line height and spacing bind where the
-collection has a variable and are set as numbers where it does not. Built from
+text as a property. Size and weight bind where the collection has a variable
+and are set as numbers where it does not; line height and letter spacing are
+percentages of the size and never bound, because Figma applies a bound number to
+those fields in pixels (found on the first real run). Built from
 cia's presets with cia's values, so heading-1 is 30px bold rather than whatever a
 hand demo used.
 

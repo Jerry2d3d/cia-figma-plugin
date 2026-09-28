@@ -41,11 +41,17 @@ export interface MeasuredLibrary {
  * computes (font sizes, weights, line heights as percentages): bindings rose
  * from 4935 to 5522 with nothing else moving, which is the 44 typography
  * tokens being bound instead of set as numbers.
+ *
+ * Re-measured again the same day after every spec was regenerated upstream at
+ * 08:48 (between figma-import-export a7c02bf and c0cd0c9): 282 to 288 variants
+ * and 5522 to 5717 bindings. The dry run now prints which sets carry variants
+ * so the next such move can be named from this side; this one could not be,
+ * because the previous per-set figures were never printed.
  */
 export const MEASURED: MeasuredLibrary = {
   specs: 99,
-  variants: 282,
-  bindings: 5522,
+  variants: 288,
+  bindings: 5717,
   buildGaps: 79,
   specGaps: 58,
   arriveEmpty: 3,

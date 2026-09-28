@@ -204,10 +204,12 @@ describe('the Text component', () => {
     // body is step 3, which is `base`, the one size cia exports today.
     const body = textOf(find(components, 'body', 'no'));
     expect(body.bound.fontSize).toBe('font-size-base');
-    // Deliberately NOT bound: line-height-normal is cia's multiplier 1.5, and
-    // bound to a PERCENT node it reads as 1.5%. Only the numbered step binds.
+    // Line height is never bound (see the describe below), so it is neither
+    // bound nor listed as waiting for a token.
     expect(body.bound.lineHeight).toBeUndefined();
-    expect(result.unthemeable).toContain('line-height-4 (150%)');
+    expect(result.unthemeable.filter((entry) => entry.startsWith('line-height'))).toEqual([]);
+    expect(result.notBindable).toHaveLength(2);
+    expect(result.notBindable[0]).toContain('pixels');
     // heading-4 is the one preset whose weight, medium, cia exports.
     expect(textOf(find(components, 'heading-4', 'no')).bound.fontWeight).toBe('font-weight-medium');
     // heading-1 has none of them, so its values are set as numbers and said so.
@@ -216,14 +218,13 @@ describe('the Text component', () => {
     expect(h1.fontSize).toBe(30);
     expect(result.unthemeable).toContain('font-size-7 (30px)');
     expect(result.unthemeable).toContain('font-weight-bold (700)');
-    expect(result.unthemeable).toContain('line-height-2 (125%)');
     // Every text starts on the primary text colour, bound.
     expect(body.fills[0].boundVariables?.color?.id).toBe(TEXT_COLOUR_TOKEN);
     expect(result.gaps).toEqual([]);
   });
 
-  it('binds everything the day the derived tokens exist, with no change here', async () => {
-    // Hypothetical: the list sent upstream, as it would arrive.
+  it('binds size and weight when the derived tokens exist, and still not line height', async () => {
+    // The derived tokens as they arrived on 2026-09-28.
     const { api, components } = createFakeApi([
       'font-size-7',
       'font-weight-bold',
@@ -238,10 +239,10 @@ describe('the Text component', () => {
     expect(h1.bound).toEqual({
       fontSize: 'font-size-7',
       fontWeight: 'font-weight-bold',
-      lineHeight: 'line-height-2',
     });
     const display = textOf(find(components, 'display', 'no'));
-    expect(display.bound.letterSpacing).toBe('letter-spacing-tight');
+    expect(display.bound.letterSpacing).toBeUndefined();
+    expect(display.letterSpacing).toEqual({ value: -2.5, unit: 'PERCENT' });
     expect(result.unthemeable).not.toContain('font-size-7 (30px)');
   });
 
@@ -281,25 +282,33 @@ describe('the Text component', () => {
   });
 });
 
-describe('the line-height alias that holds a multiplier', () => {
-  it('does not bind line-height-normal, which is 1.5 and would read as 1.5%', async () => {
-    // The single-theme export today: cia's declared alias only, no derived step.
-    // The token file test caught this against the real combined file, where the
-    // alias sits at 1.5 beside line-height-4 at 150.
-    const { api, components } = createFakeApi();
+describe('line height, which Figma binds in pixels', () => {
+  // Found in real Figma on the first run, 2026-09-28: heading-4 bound to
+  // `line-height-4` (150) came out as 18px type on a 150px line, and Dev Mode
+  // printed `line-height: var(--line-height-4, 150px); /* 833.333% */`. The
+  // fake here kept the node's PERCENT unit, which Figma does not, so the earlier
+  // version of this test passed while the component was wrong. The fake still
+  // cannot model the unit change; what it CAN pin is that nothing is bound.
+  it('is a percentage of the size and never bound, even when the collection has the step', async () => {
+    const { api, components } = createFakeApi(['line-height-4', 'line-height-2', 'letter-spacing-wider']);
 
     await buildTextComponent({ collectionName: 'cia' }, api);
 
     const body = textOf(find(components, 'body', 'no'));
     expect(body.bound.lineHeight).toBeUndefined();
     expect(body.lineHeight).toEqual({ value: 150, unit: 'PERCENT' });
+    const h1 = textOf(find(components, 'heading-1', 'no'));
+    expect(h1.bound.lineHeight).toBeUndefined();
+    expect(h1.lineHeight).toEqual({ value: 125, unit: 'PERCENT' });
+    const overline = textOf(find(components, 'overline', 'no'));
+    expect(overline.bound.letterSpacing).toBeUndefined();
   });
 
-  it('binds the numbered step when it exists, and only that', async () => {
-    const { api, components } = createFakeApi(['line-height-4']);
+  it("does not bind line-height-normal either, cia's multiplier 1.5", async () => {
+    const { api, components } = createFakeApi();
 
     await buildTextComponent({ collectionName: 'cia' }, api);
 
-    expect(textOf(find(components, 'body', 'no')).bound.lineHeight).toBe('line-height-4');
+    expect(textOf(find(components, 'body', 'no')).bound.lineHeight).toBeUndefined();
   });
 });

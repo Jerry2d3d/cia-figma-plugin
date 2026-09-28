@@ -160,26 +160,15 @@ describeTokens('the test collection against what cia exports', () => {
     });
   });
 
-  it('stores a line height as a percentage, since a bound multiplier would read as 1.5%', () => {
-    const payload = JSON.parse(fs.readFileSync(TOKENS, 'utf8')) as {
-      modes: string[];
-      variables: { name: string; valuesByMode: Record<string, number> }[];
-    };
-    // The DERIVED steps. The declared alias `line-height-normal` is cia's own
-    // multiplier, 1.5, and sits in the same file beside `line-height-4` at 150.
-    // This test first ran against exactly that file and caught it: bound to a
-    // text node whose unit is PERCENT, the alias reads as 1.5%. The builder now
-    // binds the numbered step only, and upstream has been asked to re-emit the
-    // alias as a percentage too, at which point the exclusion below can go.
-    const lineHeights = payload.variables.filter((variable) => /^line-height-[1-6]$/.test(variable.name));
-    if (lineHeights.length === 0) {
-      return; // a file from before the derived tokens
-    }
-    expect(lineHeights).toHaveLength(6);
-    lineHeights.forEach((variable) => {
-      const value = variable.valuesByMode[payload.modes[0]];
-      expect({ name: variable.name, value }).toEqual({ name: variable.name, value: expect.any(Number) });
-      expect(value).toBeGreaterThanOrEqual(100);
-    });
+  it('never lets a builder bind a line height or letter spacing', () => {
+    // A test here used to pin that the derived line heights were percentages,
+    // so a bound one would not read as 1.5%. Real Figma then showed the deeper
+    // fact: a number bound to either field is applied in PIXELS, so no value
+    // in the file is safe to bind. The fakes cannot see the unit change, which
+    // is why this is checked on the source rather than on behaviour.
+    const bound = [...source.matchAll(/setBoundVariable\(\s*'(lineHeight|letterSpacing)'/g)].map((m) => m[1]);
+    expect(bound).toEqual([]);
+    // And the pattern itself finds the bindings that do exist, or it proves nothing.
+    expect(source).toMatch(/setBoundVariable\(\s*'fontSize'/);
   });
 });

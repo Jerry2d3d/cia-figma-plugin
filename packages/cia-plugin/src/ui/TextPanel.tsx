@@ -102,6 +102,11 @@ export function TextPanel({ collections, status, onStatusChange }: Props) {
               {gap}
             </p>
           ))}
+          <ul>
+            {status.result.notBindable.map((entry) => (
+              <li key={entry}>{entry}</li>
+            ))}
+          </ul>
           {status.duplicate && (
             <p className="warn">
               A Text set was already on this page, so this is a second copy. Nothing was deleted,

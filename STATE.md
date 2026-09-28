@@ -30,8 +30,15 @@ does better. They are pinned in `site/src/content/measured.ts` and enforced by
 
 **The Text library component exists** (2026-09-28). One variant per cia type
 preset, display down to overline, each with wrap on and off, the text as a
-property, size, weight, line height and spacing bound where a variable exists and
-set as a number where it does not. It is the first library piece and the shape
+property, size and weight bound where a variable exists and set as a number
+where it does not. Line height and letter spacing are percentages of the size
+and never bound: the first real-Figma run (Jerry, 2026-09-28) showed heading-4
+at 18px on a 150px line, because Figma applies a bound number to those fields in
+pixels whatever unit the node held. The fake could not see that; the fix is in
+the builder and the audit now forbids the binding at source. The percentage
+line-height and letter-spacing tokens upstream are therefore harmless but
+unbindable, and the `bindAs` on `line-height-normal` no longer matters for
+binding, though the alias it makes is still correct. It is the first library piece and the shape
 Jerry chose for everything: components will place a Text instance rather than
 carry raw text, buttons will be Button instances, and a big component like
 DataTable is cut into its top bar and action menu as components of their own.
