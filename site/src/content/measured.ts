@@ -59,6 +59,11 @@ export interface MeasuredLibrary {
  * z() layer holding one thing is stepped inside. Bindings 5725 to 5782 and one
  * of the three components that arrived empty now has styling on its root.
  *
+ * Then upstream added the `layout` field (78373f1: 1395 plain layout
+ * declarations that had never reached a spec) and regenerated: a block whose
+ * only content is layout now earns a place, which is one more variant and one
+ * more binding. 290 variants, 5783 bindings.
+ *
  * Why the specs kept moving under this file, found upstream (figma-import-export
  * 560cc97): its own test suite rewrote every spec in output/components on every
  * run, so these figures were a function of who ran what. The writes were
@@ -67,8 +72,8 @@ export interface MeasuredLibrary {
  */
 export const MEASURED: MeasuredLibrary = {
   specs: 100,
-  variants: 289,
-  bindings: 5782,
+  variants: 290,
+  bindings: 5783,
   buildGaps: 80,
   specGaps: 58,
   arriveEmpty: 2,

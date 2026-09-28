@@ -173,6 +173,14 @@ export interface DimensionSpec {
   parts?: DeclarationParts;
 }
 
+export interface LayoutDeclaration {
+  property: string;
+  value: string;
+  state: CiaCallState;
+  variant?: DeclarationVariant;
+  parts?: DeclarationParts;
+}
+
 export interface StyleBlock {
   selector: string;
   kind: StyleBlockKind;
@@ -185,6 +193,17 @@ export interface StyleBlock {
   borders?: BorderSpec[];
   /** Widths and heights stated as plain values; absent on older specs. */
   dimensions?: DimensionSpec[];
+  /**
+   * Plain layout declarations: `display`, `flex-direction`, `justify-content`,
+   * `align-items`, `flex-wrap`, a literal `gap`, and on the child side `flex`,
+   * `flex-grow`, `align-self`; grid templates too. Added upstream 2026-09-28
+   * (figma-import-export 78373f1), when it turned out 96% of the library's layout
+   * was written this way and only cia's `flex()` call had been arriving. A value
+   * holding a cia call or a `var()` is NOT here, since that is already a call or
+   * a consumption. Absent on older specs, and then the builder falls back to
+   * what CSS would do from the tags.
+   */
+  layout?: LayoutDeclaration[];
   /** Styling reached through a local custom property; absent on older specs. */
   consumes?: ConsumedToken[];
 }

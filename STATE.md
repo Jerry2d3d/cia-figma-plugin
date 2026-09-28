@@ -102,6 +102,17 @@ a vertical frame fills its width unless it states one, and a stacking root with
 `width: 100%` and a `max-width` takes the max as its fixed width so the fills
 have something to fill. An explicit `flex()` call still wins.
 
+**Upstream then shipped the `layout` field within the hour** (78373f1): 1395
+plain layout declarations across 94 components that had never reached a spec,
+against 55 `flex()` calls; 96% of the library's layout had been invisible. The
+plugin consumes it: `display: flex` with direction, justify, align, wrap and a
+literal gap becomes the same auto-layout op `flex()` makes; `align-items:
+stretch` (CSS's default) fills children across; `flex: 1` fills the main axis,
+`align-self: stretch` the cross axis; a variant naming only `flex-direction`
+patches the base's layout rather than replacing it. Grid is stacked and
+reported with its template, `display: none` is reported and built visible. The
+tag rule stays as the fallback for a block that says nothing.
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)

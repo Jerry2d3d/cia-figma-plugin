@@ -78,6 +78,8 @@ const FIGMA_DEFAULT_FILL: SolidPaint = { type: 'SOLID', color: { r: 1, g: 1, b: 
 class FakeComponent extends FakeProperties {
   name = '';
 
+  layoutWrap = 'NO_WRAP';
+
   itemSpacing = 0;
 
   paddingTop = 0;
@@ -163,6 +165,8 @@ class FakeComponent extends FakeProperties {
  */
 class FakeFrame {
   name = '';
+
+  layoutWrap = 'NO_WRAP';
 
   /** Set by whoever appends it, so the strict sizing check below can look up. */
   parentFrame: FakeComponent | FakeFrame | null = null;
@@ -3877,5 +3881,178 @@ describe('layout when a block says nothing about it', () => {
 
     expect(frameNamed(components[0], 'content')!.layoutSizingHorizontal).toBe('HUG');
     expect(frameNamed(components[0], 'content')!.width).toBe(200);
+  });
+});
+
+describe('plain layout declarations from the spec', () => {
+  // CustomizeModal after upstream 78373f1: `.modal` says flex column in CSS.
+  const flexColumn: ComponentSpec = {
+    specVersion: 2,
+    component: 'Layoutish',
+    props: [],
+    tree: [
+      { selector: '.modal', parent: null, tag: 'div' },
+      { selector: '.header', parent: '.modal', tag: 'header' },
+      { selector: '.content', parent: '.modal', tag: 'div' },
+      { selector: '.footer', parent: '.modal', tag: 'footer' },
+      { selector: '.cancel', parent: '.footer', tag: 'button' },
+      { selector: '.confirm', parent: '.footer', tag: 'button' },
+    ],
+    styleBlocks: [
+      {
+        selector: '.modal',
+        kind: 'base',
+        ciaCalls: [],
+        layout: [
+          { property: 'display', value: 'flex', state: 'default' },
+          { property: 'flex-direction', value: 'column', state: 'default' },
+        ],
+      },
+      {
+        selector: '.content',
+        kind: 'part',
+        ciaCalls: [],
+        layout: [{ property: 'flex', value: '1', state: 'default' }],
+      },
+      {
+        selector: '.footer',
+        kind: 'part',
+        ciaCalls: [],
+        layout: [
+          { property: 'display', value: 'flex', state: 'default' },
+          { property: 'justify-content', value: 'space-between', state: 'default' },
+          { property: 'align-items', value: 'center', state: 'default' },
+          { property: 'flex-wrap', value: 'wrap', state: 'default' },
+          { property: 'gap', value: '0.5rem', state: 'default' },
+        ],
+      },
+    ],
+  };
+
+  it('builds a flex column as a vertical auto-layout whose children stretch across it', async () => {
+    const { api, components } = createFakeApi();
+
+    await buildComponent(flexColumn, { collectionName: 'boilerplate' }, api);
+
+    expect(components[0].layoutMode).toBe('VERTICAL');
+    // align-items defaults to stretch in CSS, so every child spans the column.
+    expect(frameNamed(components[0], 'header')!.layoutSizingHorizontal).toBe('FILL');
+    expect(frameNamed(components[0], 'footer')!.layoutSizingHorizontal).toBe('FILL');
+  });
+
+  it('lets flex: 1 take the main axis, which in a column is the height', async () => {
+    const { api, components } = createFakeApi();
+
+    await buildComponent(flexColumn, { collectionName: 'boilerplate' }, api);
+
+    const content = frameNamed(components[0], 'content')!;
+    expect(content.layoutSizingVertical).toBe('FILL');
+    expect(content.layoutSizingHorizontal).toBe('FILL');
+  });
+
+  it('maps a flex row with justify, align, wrap and a literal gap onto the auto-layout', async () => {
+    const { api, components } = createFakeApi();
+
+    await buildComponent(flexColumn, { collectionName: 'boilerplate' }, api);
+
+    const footer = frameNamed(components[0], 'footer')!;
+    expect(footer.layoutMode).toBe('HORIZONTAL');
+    expect(footer.primaryAxisAlignItems).toBe('SPACE_BETWEEN');
+    expect(footer.counterAxisAlignItems).toBe('CENTER');
+    expect(footer.layoutWrap).toBe('WRAP');
+    expect(footer.itemSpacing).toBe(8);
+    // align-items: center, so the buttons keep their own height.
+    expect(frameNamed(footer, 'cancel')!.layoutSizingVertical).toBe('HUG');
+  });
+
+  it('wins over the tag rule, since it is the fact the rule guesses at', async () => {
+    const { api, components } = createFakeApi();
+    const row: ComponentSpec = {
+      ...flexColumn,
+      styleBlocks: [
+        {
+          selector: '.modal',
+          kind: 'base',
+          ciaCalls: [],
+          layout: [{ property: 'display', value: 'flex', state: 'default' }],
+        },
+      ],
+    };
+
+    await buildComponent(row, { collectionName: 'boilerplate' }, api);
+
+    // Block children, but the block says row.
+    expect(components[0].layoutMode).toBe('HORIZONTAL');
+    // And stretch, CSS's default, fills the cross axis: height here.
+    expect(frameNamed(components[0], 'footer')!.layoutSizingVertical).toBe('FILL');
+    expect(frameNamed(components[0], 'footer')!.layoutSizingHorizontal).toBe('HUG');
+  });
+
+  it('says what it cannot build: grid, display none, a reversed direction', async () => {
+    const { api, components } = createFakeApi();
+    const odd: ComponentSpec = {
+      ...flexColumn,
+      styleBlocks: [
+        {
+          selector: '.modal',
+          kind: 'base',
+          ciaCalls: [],
+          layout: [
+            { property: 'display', value: 'grid', state: 'default' },
+            { property: 'grid-template-columns', value: 'repeat(3, 1fr)', state: 'default' },
+          ],
+        },
+        {
+          selector: '.footer',
+          kind: 'part',
+          ciaCalls: [],
+          layout: [
+            { property: 'display', value: 'flex', state: 'default' },
+            { property: 'flex-direction', value: 'row-reverse', state: 'default' },
+          ],
+        },
+        {
+          selector: '.content',
+          kind: 'part',
+          ciaCalls: [],
+          layout: [{ property: 'display', value: 'none', state: 'default' }],
+        },
+      ],
+    };
+
+    const { result } = await buildComponent(odd, { collectionName: 'boilerplate' }, api);
+
+    expect(components[0].layoutMode).toBe('VERTICAL');
+    const reasons = result.skipped.map((skip) => skip.reason);
+    expect(reasons).toContainEqual(expect.stringContaining('display: grid (repeat(3, 1fr)) is not built as a grid'));
+    expect(reasons).toContainEqual(expect.stringContaining('row-reverse'));
+    expect(reasons).toContainEqual(expect.stringContaining('display: none'));
+    // Hidden by CSS, still built, so a designer can switch it on.
+    expect(frameNamed(components[0], 'content')).toBeDefined();
+  });
+
+  it('applies a layout tagged with a variant to that variant only', async () => {
+    const { api, components } = createFakeApi();
+    const perVariant: ComponentSpec = {
+      ...flexColumn,
+      props: [{ name: 'direction', optional: true, type: 'enum', values: ['row', 'column'], default: 'row' }],
+      styleBlocks: [
+        {
+          selector: '.modal',
+          kind: 'base',
+          ciaCalls: [],
+          layout: [
+            { property: 'display', value: 'flex', state: 'default' },
+            { property: 'flex-direction', value: 'column', state: 'default', variant: { prop: 'direction', value: 'column' } },
+          ],
+        },
+      ],
+    };
+
+    const { result } = await buildComponent(perVariant, { collectionName: 'boilerplate' }, api);
+
+    expect(result.variantNames).toEqual(['direction=row', 'direction=column']);
+    expect(components[0].layoutMode).toBe('HORIZONTAL');
+    expect(components[1].layoutMode).toBe('VERTICAL');
   });
 });

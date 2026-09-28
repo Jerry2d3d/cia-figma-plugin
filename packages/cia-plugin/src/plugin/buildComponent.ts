@@ -9,6 +9,7 @@ import {
   DeclarationParts,
   DeclarationVariant,
   DimensionSpec,
+  LayoutDeclaration,
   PartTreeNode,
   StyleBlock,
   StyleBlockKind,
@@ -414,8 +415,29 @@ type Op =
       direction: 'HORIZONTAL' | 'VERTICAL';
       justify: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
       align: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
-      gap?: Variable;
+      gap?: Variable | number;
+      /** `align-items: stretch`, CSS's default for a flex container: children fill the cross axis. */
+      stretch?: boolean;
+      wrap?: boolean;
     }
+  /**
+   * A block that changes some of a flex layout without restating `display`: a
+   * variant saying only `flex-direction: column` on top of the base's flex. Only
+   * the fields it names are applied, after whatever `layout` came before.
+   */
+  | {
+      kind: 'layoutPatch';
+      direction?: 'HORIZONTAL' | 'VERTICAL';
+      justify?: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
+      align?: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
+      stretch?: boolean;
+      wrap?: boolean;
+      gap?: number;
+    }
+  /** `flex: 1` on a child: it takes the parent's main axis. Resolved where the parent's direction is known. */
+  | { kind: 'grow' }
+  /** `align-self: stretch` on a child: it takes the parent's cross axis. */
+  | { kind: 'stretchSelf' }
   | { kind: 'fontStyle'; style: string }
   /** The cia preset a text was set with, kept so the Text library variant of that name can be placed. */
   | { kind: 'typePreset'; name: string }
@@ -483,7 +505,7 @@ class Resolver {
   }
 
   resolveBlock(block: StyleBlock): Op[] {
-    const ops: Op[] = [...this.resolveBorders(block), ...this.resolveDimensions(block)];
+    const ops: Op[] = [...this.resolveBorders(block), ...this.resolveDimensions(block), ...this.resolveLayout(block)];
     const skippedStates = new Map<string, number>();
     // `padding: a b` arrives as several same-property entries in source order,
     // whether written as direct calls or reached through local properties.
@@ -776,6 +798,138 @@ class Resolver {
    * relative to a font size that may be declared in another block. Both are
    * reported instead.
    */
+  /**
+   * Plain layout CSS, the way 96% of the library writes it. A flex container
+   * becomes one auto-layout op, the same shape cia's `flex()` produces, so
+   * everything downstream treats the two alike; the child-side declarations
+   * become ops the tree builder settles once it knows the parent's direction.
+   * What Figma has no equivalent for is said, not dropped: grid is stacked and
+   * reported with its template, `display: none` is reported and built visible.
+   */
+  private resolveLayout(block: StyleBlock): Op[] {
+    const where = block.selector;
+    const declared = new Map<string, string>();
+    (block.layout ?? []).forEach((entry) => {
+      if (entry.state !== 'default') {
+        this.skipped.push({
+          where,
+          reason: `${entry.property}: ${entry.value} in the ${entry.state} state skipped: v1 builds the default state only`,
+        });
+        return;
+      }
+      declared.set(entry.property, entry.value);
+    });
+    if (declared.size === 0) {
+      return [];
+    }
+    const ops: Op[] = [];
+    const display = declared.get('display');
+
+    if (display === 'none') {
+      this.skipped.push({
+        where,
+        reason: 'display: none, so this element is hidden until something shows it; built visible, since a hidden part is still a part',
+      });
+    }
+
+    if (display === 'grid') {
+      const template = declared.get('grid-template-columns');
+      this.skipped.push({
+        where,
+        reason:
+          `display: grid${template ? ` (${template})` : ''} is not built as a grid; stacked vertically instead, ` +
+          'and the columns are the reader\'s to lay out',
+      });
+      ops.push({ kind: 'layout', direction: 'VERTICAL', justify: 'MIN', align: 'MIN', gap: this.literalGap(declared, where), stretch: true });
+    } else if (display === 'flex' || display === 'inline-flex') {
+      const flexDirection = declared.get('flex-direction') ?? 'row';
+      const direction = flexDirection.startsWith('column') ? 'VERTICAL' : 'HORIZONTAL';
+      if (flexDirection.endsWith('-reverse')) {
+        this.skipped.push({ where, reason: `flex-direction: ${flexDirection}: the reversed order is not applied, children are in source order` });
+      }
+      const justifyValue = declared.get('justify-content') ?? 'flex-start';
+      const justify = PRIMARY_AXIS_ALIGN[justifyValue];
+      if (!justify) {
+        this.skipped.push({ where, reason: `justify-content: ${justifyValue} has no Figma equivalent; children start-aligned` });
+      }
+      const alignValue = declared.get('align-items') ?? 'stretch';
+      const stretch = alignValue === 'stretch';
+      const align = stretch ? 'MIN' : COUNTER_AXIS_ALIGN[alignValue];
+      if (!align) {
+        this.skipped.push({ where, reason: `align-items: ${alignValue} has no Figma equivalent; children start-aligned` });
+      }
+      const wrap = declared.get('flex-wrap') === 'wrap';
+      if (wrap && direction === 'VERTICAL') {
+        this.skipped.push({ where, reason: 'flex-wrap: wrap on a column: Figma wraps rows only, so this stacks without wrapping' });
+      }
+      ops.push({
+        kind: 'layout',
+        direction,
+        justify: justify ?? 'MIN',
+        align: align ?? 'MIN',
+        gap: this.literalGap(declared, where),
+        stretch,
+        wrap: wrap && direction === 'HORIZONTAL',
+      });
+    }
+
+    if (display === undefined) {
+      // No display of its own, so this block modifies a layout declared
+      // elsewhere: a variant's `flex-direction`, a state's `justify-content`.
+      const patch: Extract<Op, { kind: 'layoutPatch' }> = { kind: 'layoutPatch' };
+      const flexDirection = declared.get('flex-direction');
+      if (flexDirection) {
+        patch.direction = flexDirection.startsWith('column') ? 'VERTICAL' : 'HORIZONTAL';
+      }
+      const justifyValue = declared.get('justify-content');
+      if (justifyValue) {
+        patch.justify = PRIMARY_AXIS_ALIGN[justifyValue];
+      }
+      const alignValue = declared.get('align-items');
+      if (alignValue) {
+        patch.stretch = alignValue === 'stretch';
+        patch.align = patch.stretch ? 'MIN' : COUNTER_AXIS_ALIGN[alignValue];
+      }
+      if (declared.has('flex-wrap')) {
+        patch.wrap = declared.get('flex-wrap') === 'wrap';
+      }
+      patch.gap = this.literalGap(declared, where);
+      if (Object.keys(patch).length > 1) {
+        ops.push(patch);
+      }
+    }
+
+    // Child side. `flex: 1`, `flex: 1 1 auto`, `flex: 1 1 0`, `flex-grow: 1`
+    // all grow; `flex: none`, `flex: 0 0 auto`, `flex-shrink: 0` do not.
+    const flex = declared.get('flex');
+    const grow = flex ? parseFloat(flex.split(/\s+/)[0]) : parseFloat(declared.get('flex-grow') ?? '0');
+    if (grow > 0) {
+      ops.push({ kind: 'grow' });
+    }
+    const alignSelf = declared.get('align-self');
+    if (alignSelf === 'stretch') {
+      ops.push({ kind: 'stretchSelf' });
+    } else if (alignSelf) {
+      this.skipped.push({ where, reason: `align-self: ${alignSelf} is not applied; Figma aligns an auto-layout's children together` });
+    }
+
+    return ops;
+  }
+
+  /** A literal `gap` in px or rem; a token gap arrives as a cia call and never reaches here. */
+  private literalGap(declared: Map<string, string>, where: string): number | undefined {
+    const gap = declared.get('gap');
+    if (!gap) {
+      return undefined;
+    }
+    const match = /^([\d.]+)(px|rem)$/.exec(gap.trim());
+    if (!match) {
+      this.skipped.push({ where, reason: `gap: ${gap} is not a px or rem value, so no item spacing was set` });
+      return undefined;
+    }
+    return match[2] === 'rem' ? parseFloat(match[1]) * 16 : parseFloat(match[1]);
+  }
+
   private resolveDimensions(block: StyleBlock): Op[] {
     const ops: Op[] = [];
 
@@ -1316,7 +1470,7 @@ function splitVariantDeclarations(spec: ComponentSpec, gaps: BuildGap[], reports
       rewritten.push(block);
       return;
     }
-    const keep: StyleBlock = { ...block, ciaCalls: [], borders: [], dimensions: [], consumes: [] };
+    const keep: StyleBlock = { ...block, ciaCalls: [], borders: [], dimensions: [], layout: [], consumes: [] };
     // Keyed `prop=value`, in first-seen order, so the synthetic blocks come out
     // in the order the stylesheet declared them.
     const split = new Map<string, StyleBlock>();
@@ -1335,6 +1489,7 @@ function splitVariantDeclarations(spec: ComponentSpec, gaps: BuildGap[], reports
           ciaCalls: [],
           borders: [],
           dimensions: [],
+          layout: [],
           consumes: [],
         };
         split.set(key, target);
@@ -1365,6 +1520,7 @@ function splitVariantDeclarations(spec: ComponentSpec, gaps: BuildGap[], reports
           ciaCalls: [],
           borders: [],
           dimensions: [],
+          layout: [],
           consumes: [],
         };
         split.set(key, target);
@@ -1412,6 +1568,7 @@ function splitVariantDeclarations(spec: ComponentSpec, gaps: BuildGap[], reports
     route(block.ciaCalls, (target) => target.ciaCalls);
     route(block.borders, (target) => target.borders as BorderSpec[]);
     route(block.dimensions, (target) => target.dimensions as DimensionSpec[]);
+    route(block.layout, (target) => target.layout as LayoutDeclaration[]);
     route(expandQualified(block, reports), (target) => target.consumes as ConsumedToken[]);
 
     rewritten.push(keep, ...split.values());
@@ -1873,6 +2030,7 @@ async function buildTree(
   rootOps: Op[],
   /** Selectors whose block states a width at all, applied or not; none of them is told to fill. */
   declaresWidth: Set<string>,
+  declaresHeight: Set<string>,
 ): Promise<{
   bindings: number;
   labelText?: TextNode;
@@ -1904,9 +2062,9 @@ async function buildTree(
    * else what CSS would do, which is stack block children and flow inline ones.
    * The root is asked too, since its block is the base block and rarely a flex call.
    */
+  const ownOps = (selector: string) => (selector === rootSelector ? [...opsFor(selector), ...rootOps] : opsFor(selector));
   const directionOf = (selector: string): 'HORIZONTAL' | 'VERTICAL' => {
-    const own = selector === rootSelector ? [...opsFor(selector), ...rootOps] : opsFor(selector);
-    const declared = lastOp(own, 'layout')?.direction;
+    const declared = effectiveLayout(ownOps(selector)).direction;
     if (declared) {
       return declared;
     }
@@ -1977,12 +2135,33 @@ async function buildTree(
       // The element's own styling, then whatever this variant adds to it, so a
       // variant-scoped value wins over the shared one the way a later rule does.
       const ops = opsFor(node.selector);
-      // A block element in a stack spans its parent, the way a footer div spans
-      // a modal without saying so. Only when it states no width of its own, and
-      // deferred like every fill, since the parent's layout is not set yet.
-      if (BLOCK_TAGS.has(node.tag) && directionOf(parentSelector) === 'VERTICAL' && !declaresWidth.has(node.selector)) {
-        deferredFill.push({ frame, axis: 'width' });
+      // What the parent's layout does to this child, then what the child asks
+      // for itself. All deferred, since the parent's layout is not set yet.
+      //
+      // A flex parent with `align-items: stretch` (CSS's default) makes its
+      // children fill the cross axis. A parent that says nothing is a block, and
+      // a block child of a stacking block spans it, the way a footer div spans a
+      // modal without saying so. A child stating its own size on an axis keeps it.
+      const parentDirection = directionOf(parentSelector);
+      const parentLayout = effectiveLayout(ownOps(parentSelector));
+      const crossAxis: 'width' | 'height' = parentDirection === 'VERTICAL' ? 'width' : 'height';
+      const mainAxis: 'width' | 'height' = parentDirection === 'VERTICAL' ? 'height' : 'width';
+      const declares = (axis: 'width' | 'height') => (axis === 'width' ? declaresWidth : declaresHeight).has(node.selector);
+      const fills = new Set<'width' | 'height'>();
+      if (parentLayout.declared ? parentLayout.stretch : BLOCK_TAGS.has(node.tag) && parentDirection === 'VERTICAL' && crossAxis === 'width') {
+        fills.add(crossAxis);
       }
+      if (lastOp(ops, 'grow')) {
+        fills.add(mainAxis);
+      }
+      if (lastOp(ops, 'stretchSelf')) {
+        fills.add(crossAxis);
+      }
+      fills.forEach((axis) => {
+        if (!declares(axis)) {
+          deferredFill.push({ frame, axis });
+        }
+      });
 
       // A part set with a cia type preset is the library Text at that preset,
       // placed, so its size, weight and line height are Text's and change in one
@@ -2040,6 +2219,28 @@ async function buildTree(
   await place(rootSelector, root, [rootSelector]);
 
   return { bindings, labelText, labelInstance, built, placed, rootDirection: directionOf(rootSelector) };
+}
+
+/**
+ * What an element's layout comes to once its `layout` op and every later patch
+ * are applied in order, for the two facts the tree builder needs: which way it
+ * stacks, and whether its children stretch across it. `declared` is false when
+ * nothing said anything, and then the tags decide.
+ */
+function effectiveLayout(ops: Op[]): { declared: boolean; direction?: 'HORIZONTAL' | 'VERTICAL'; stretch?: boolean } {
+  let result: { declared: boolean; direction?: 'HORIZONTAL' | 'VERTICAL'; stretch?: boolean } = { declared: false };
+  ops.forEach((op) => {
+    if (op.kind === 'layout') {
+      result = { declared: true, direction: op.direction, stretch: op.stretch };
+    } else if (op.kind === 'layoutPatch') {
+      result = {
+        declared: true,
+        direction: op.direction ?? result.direction,
+        stretch: op.stretch ?? result.stretch,
+      };
+    }
+  });
+  return result;
 }
 
 /**
@@ -2288,7 +2489,27 @@ async function applyOps(
         component.counterAxisSizingMode = 'AUTO';
         component.primaryAxisAlignItems = op.justify;
         component.counterAxisAlignItems = op.align;
-        if (op.gap) {
+        if (op.gap !== undefined) {
+          setSpacing('itemSpacing', op.gap);
+        }
+        component.layoutWrap = op.wrap ? 'WRAP' : 'NO_WRAP';
+        break;
+      case 'layoutPatch':
+        if (op.direction) {
+          component.layoutMode = op.direction;
+          component.primaryAxisSizingMode = 'AUTO';
+          component.counterAxisSizingMode = 'AUTO';
+        }
+        if (op.justify) {
+          component.primaryAxisAlignItems = op.justify;
+        }
+        if (op.align) {
+          component.counterAxisAlignItems = op.align;
+        }
+        if (op.wrap !== undefined) {
+          component.layoutWrap = op.wrap ? 'WRAP' : 'NO_WRAP';
+        }
+        if (op.gap !== undefined) {
           setSpacing('itemSpacing', op.gap);
         }
         break;
@@ -2562,11 +2783,14 @@ export async function buildComponent(
   const opsBySelector = new Map<string, Op[]>();
   // A stated width, whether or not it could be applied (70% cannot), means the
   // element chose its size, so the block-spans-its-parent rule leaves it alone.
-  const declaresWidth = new Set(
-    built.styleBlocks
-      .filter((block) => (block.dimensions ?? []).some((dim) => dim.property === 'width' && dim.state === 'default'))
-      .map((block) => block.selector),
-  );
+  const declaring = (property: string) =>
+    new Set(
+      built.styleBlocks
+        .filter((block) => (block.dimensions ?? []).some((dim) => dim.property === property && dim.state === 'default'))
+        .map((block) => block.selector),
+    );
+  const declaresWidth = declaring('width');
+  const declaresHeight = declaring('height');
   let unbuiltPartCalls = 0;
   built.styleBlocks.forEach((block) => {
     if (block.kind === 'part') {
@@ -2699,7 +2923,7 @@ export async function buildComponent(
       // The skip for a missing library piece is worth saying once, not once per
       // variant, so only the first plan's are kept.
       const treeSkips: BuildSkip[] = [];
-      const result = await buildTree(api, component, treeNodes, rootSelector, opsBySelector, placeholder, textHome, plan.assignment, deferredFill, treeSkips, ops, declaresWidth);
+      const result = await buildTree(api, component, treeNodes, rootSelector, opsBySelector, placeholder, textHome, plan.assignment, deferredFill, treeSkips, ops, declaresWidth, declaresHeight);
       if (plan === plans[0]) {
         resolver.skipped.push(...treeSkips);
       }
