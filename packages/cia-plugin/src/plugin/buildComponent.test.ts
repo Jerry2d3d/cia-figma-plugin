@@ -4056,3 +4056,64 @@ describe('plain layout declarations from the spec', () => {
     expect(components[1].layoutMode).toBe('VERTICAL');
   });
 });
+
+describe('a declaration under a media query or another at-rule', () => {
+  // CustomizeModal after upstream 6345158: the phone width sits on .modal
+  // itself, marked, where it used to be a block called `@include cia.media-down(sm)`.
+  const modal: ComponentSpec = {
+    specVersion: 2,
+    component: 'Conditioned',
+    props: [],
+    tree: [
+      { selector: '.modal', parent: null, tag: 'div' },
+      { selector: '.footer', parent: '.modal', tag: 'footer' },
+    ],
+    styleBlocks: [
+      {
+        selector: '.modal',
+        kind: 'base',
+        ciaCalls: [
+          { fn: 'space', args: ['xl'], property: 'padding', state: 'default' },
+          { fn: 'space', args: ['sm'], property: 'padding', state: 'default', condition: '@include cia.media-down(sm)' },
+        ],
+        dimensions: [
+          { property: 'width', value: '100%', state: 'default' },
+          { property: 'max-width', value: '600px', state: 'default' },
+          { property: 'max-width', value: '100%', state: 'default', condition: '@include cia.media-down(sm)' },
+        ],
+        layout: [
+          { property: 'display', value: 'flex', state: 'default' },
+          { property: 'flex-direction', value: 'column', state: 'default' },
+          { property: 'display', value: 'none', state: 'default', condition: '@media print' },
+        ],
+      },
+    ],
+  };
+
+  it('builds the default condition only, so a phone value never reads as the default', async () => {
+    const { api, components } = createFakeApi();
+
+    const { result } = await buildComponent(modal, { collectionName: 'boilerplate' }, api);
+
+    expect(components[0].maxWidth).toBe(600);
+    expect(components[0].width).toBe(600);
+    expect(components[0].layoutMode).toBe('VERTICAL');
+    // The padding token is space-xl, not the phone's space-sm.
+    expect(components[0].paddingLeft).toBe(0);
+    expect(result.skipped.map((skip) => skip.reason)).not.toContainEqual(expect.stringContaining('display: none,'));
+  });
+
+  it('says each one it left out, with the condition it was under', async () => {
+    const { api } = createFakeApi();
+
+    const { result } = await buildComponent(modal, { collectionName: 'boilerplate' }, api);
+
+    const conditional = result.skipped.filter((skip) => skip.reason.includes('default condition only'));
+    expect(conditional.map((skip) => skip.reason)).toEqual([
+      'space(sm) on padding under @include cia.media-down(sm) skipped: built for the default condition only',
+      'max-width: 100% under @include cia.media-down(sm) skipped: built for the default condition only',
+      'display: none under @media print skipped: built for the default condition only',
+    ]);
+    expect(conditional.every((skip) => skip.where === '.modal')).toBe(true);
+  });
+});

@@ -47,6 +47,8 @@ export interface CiaCall {
   /** The CSS property the call sets (`background-color`, `padding`, ...), or null when it could not be derived. */
   property: string | null;
   state: CiaCallState;
+  /** See `Conditioned`: present when this sits under an at-rule and is not the default. */
+  condition?: string;
   variant?: DeclarationVariant;
   parts?: DeclarationParts;
   /**
@@ -77,6 +79,8 @@ export interface BorderSpec {
    */
   logicalProperty?: string;
   state: CiaCallState;
+  /** See `Conditioned`: present when this sits under an at-rule and is not the default. */
+  condition?: string;
   variant?: DeclarationVariant;
   parts?: DeclarationParts;
 }
@@ -130,6 +134,8 @@ export interface ConsumedToken {
   /** The local custom property, e.g. `--dropdown-bg-color`. */
   localToken: string;
   state: CiaCallState;
+  /** See `Conditioned`: present when this sits under an at-rule and is not the default. */
+  condition?: string;
   variant?: DeclarationVariant;
   parts?: DeclarationParts;
   /**
@@ -169,6 +175,8 @@ export interface DimensionSpec {
   /** As written: `640px`, `100%`, `auto`, `none`, `0`, `1.5em`. */
   value: string;
   state: CiaCallState;
+  /** See `Conditioned`: present when this sits under an at-rule and is not the default. */
+  condition?: string;
   variant?: DeclarationVariant;
   parts?: DeclarationParts;
 }
@@ -177,8 +185,24 @@ export interface LayoutDeclaration {
   property: string;
   value: string;
   state: CiaCallState;
+  /** See `Conditioned`: present when this sits under an at-rule and is not the default. */
+  condition?: string;
   variant?: DeclarationVariant;
   parts?: DeclarationParts;
+}
+
+/**
+ * A declaration inside a media query or another at-rule carries the rule it is
+ * under, on whichever list it sits in: `max-width: 100%` with condition
+ * `@include cia.media-down(sm)` is the phone value of a `.modal` whose default
+ * is 600px. Added upstream 2026-09-28 (figma-import-export 6345158): before it,
+ * 189 such declarations across 32 components were attributed to a block whose
+ * selector was the at-rule itself, so a phone value could have been read as the
+ * default and a frame called `@media print` could have been built. The plugin
+ * builds the default condition only, and says what it left out.
+ */
+export interface Conditioned {
+  condition?: string;
 }
 
 export interface StyleBlock {

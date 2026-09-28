@@ -113,6 +113,15 @@ patches the base's layout rather than replacing it. Grid is stacked and
 reported with its template, `display: none` is reported and built visible. The
 tag rule stays as the fallback for a block that says nothing.
 
+**Conditions** (upstream 6345158, same hour): a declaration under a media query
+used to become a block whose selector was the at-rule itself, 189 of them in 32
+components, so a phone `max-width: 100%` could read as the default and a frame
+called `@media print` could have been built. They now sit on the real block
+marked `condition`, and this builder sets every one aside before reading,
+saying which and under what. Thirteen "unsupported call media-down" gaps go
+with it (80 to 67) and one phone-only binding that had been applied as the
+default.
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)

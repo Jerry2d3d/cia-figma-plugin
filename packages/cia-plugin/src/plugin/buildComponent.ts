@@ -9,6 +9,7 @@ import {
   DeclarationParts,
   DeclarationVariant,
   DimensionSpec,
+  Conditioned,
   LayoutDeclaration,
   PartTreeNode,
   StyleBlock,
@@ -2243,6 +2244,53 @@ function effectiveLayout(ops: Op[]): { declared: boolean; direction?: 'HORIZONTA
   return result;
 }
 
+const CONDITIONED_LISTS = ['ciaCalls', 'borders', 'dimensions', 'layout', 'consumes'] as const;
+
+function describeDeclaration(entry: Record<string, unknown>): string {
+  if (typeof entry.fn === 'string') {
+    const args = Array.isArray(entry.args) ? (entry.args as string[]).join(', ') : '';
+    return `${entry.fn}(${args})${entry.property ? ` on ${String(entry.property)}` : ''}`;
+  }
+  if (typeof entry.value === 'string') {
+    return `${String(entry.property)}: ${entry.value}`;
+  }
+  return String(entry.property ?? entry.localToken ?? 'a declaration');
+}
+
+/**
+ * The spec with every conditional declaration removed and reported. v1 builds
+ * one condition, the default, the same way it builds one state; a value under
+ * `@media print` or `cia.media-down(sm)` is real and is not this one. Reported
+ * once per declaration, with the condition named, so a reader can see what a
+ * phone or a print of this component would change.
+ */
+function withoutConditions(spec: ComponentSpec, skipped: BuildSkip[]): ComponentSpec {
+  return {
+    ...spec,
+    styleBlocks: spec.styleBlocks.map((block) => {
+      const stripped: StyleBlock = { ...block };
+      CONDITIONED_LISTS.forEach((key) => {
+        const list = block[key] as (Conditioned & Record<string, unknown>)[] | undefined;
+        if (!list) {
+          return;
+        }
+        const kept = list.filter((entry) => {
+          if (!entry.condition) {
+            return true;
+          }
+          skipped.push({
+            where: block.selector,
+            reason: `${describeDeclaration(entry)} under ${entry.condition} skipped: built for the default condition only`,
+          });
+          return false;
+        });
+        (stripped as unknown as Record<string, unknown>)[key] = kept;
+      });
+      return stripped;
+    }),
+  };
+}
+
 /**
  * Tags CSS lays out as blocks, one below the next. Everything else (span, a,
  * button, svg, img, input, a placed component) flows inline. This is the
@@ -2694,9 +2742,14 @@ export async function buildComponent(
     });
   });
 
+  // A declaration under a media query or another at-rule is not the default,
+  // whatever its state says, and it is set aside before anything reads it: a
+  // phone `max-width: 100%` applied as the default would undo the 600px it
+  // overrides only on phones.
+  const unconditional = withoutConditions(spec, resolver.skipped);
   // Declarations naming a prop value become real variant blocks before anything
   // else looks at the spec, so axis discovery and op caching both see them.
-  const built = splitVariantDeclarations(spec, resolver.gaps, resolver.skipped);
+  const built = splitVariantDeclarations(unconditional, resolver.gaps, resolver.skipped);
   // The element tree says which element each part is. A part the tree can place
   // is built onto that element; one it cannot is still reported as before.
   const tree = built.tree ?? null;

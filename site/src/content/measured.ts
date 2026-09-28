@@ -64,6 +64,13 @@ export interface MeasuredLibrary {
  * only content is layout now earns a place, which is one more variant and one
  * more binding. 290 variants, 5783 bindings.
  *
+ * Then conditions (upstream 6345158): a declaration under a media query had
+ * been a block of its own named after the at-rule, and is now marked on the
+ * real block and set aside by this builder. The 13 "unsupported call
+ * media-down" gaps go (80 to 67), one binding goes with them (a phone-only
+ * token that was being bound as the default), and the spec reports six more
+ * gaps of its own (58 to 64).
+ *
  * Why the specs kept moving under this file, found upstream (figma-import-export
  * 560cc97): its own test suite rewrote every spec in output/components on every
  * run, so these figures were a function of who ran what. The writes were
@@ -73,9 +80,9 @@ export interface MeasuredLibrary {
 export const MEASURED: MeasuredLibrary = {
   specs: 100,
   variants: 290,
-  bindings: 5783,
-  buildGaps: 80,
-  specGaps: 58,
+  bindings: 5782,
+  buildGaps: 67,
+  specGaps: 64,
   arriveEmpty: 2,
 };
 
