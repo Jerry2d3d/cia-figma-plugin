@@ -137,6 +137,13 @@ rendered page states it. Button's panel now reads `icon: BOOLEAN, shows .icon`;
 the `.icon` frame is the placeholder. A boolean with no known parts is still
 added and still says it drives nothing.
 
+**Two "errors" Jerry read on the panel are not** (2026-09-28). `color-static(x)`
+is cia baking the light theme's value into the CSS; it is now bound to x, as
+`radius-raw` already was, with a note that Figma will follow the theme where the
+code would not. "No base block; the root takes its own part styling" is a note,
+not a gap, since nothing is wrong. Build gaps 67 to 48. What the panel calls a
+gap is now only what could not be built.
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)

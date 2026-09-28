@@ -85,12 +85,17 @@ export interface MeasuredLibrary {
  * run, so these figures were a function of who ran what. The writes were
  * correct, only unscheduled. Tests there no longer write, so from that commit
  * on a move in these numbers means a deliberate regeneration.
+ *
+ * Then two gap kinds stopped being gaps, after Jerry read them as errors on
+ * the panel: `color-static(x)` is bound to x and noted (7 bindings gained),
+ * and "no base block; the root takes its own part styling" is a note, since
+ * nothing is wrong. Build gaps 67 to 48, bindings 5789.
  */
 export const MEASURED: MeasuredLibrary = {
   specs: 100,
   variants: 290,
-  bindings: 5782,
-  buildGaps: 67,
+  bindings: 5789,
+  buildGaps: 48,
   specGaps: 64,
   arriveEmpty: 2,
 };
