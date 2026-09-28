@@ -35,7 +35,9 @@ where it does not. Line height and letter spacing are percentages of the size
 and never bound: the first real-Figma run (Jerry, 2026-09-28) showed heading-4
 at 18px on a 150px line, because Figma applies a bound number to those fields in
 pixels whatever unit the node held. The fake could not see that; the fix is in
-the builder and the audit now forbids the binding at source. The percentage
+the builder and the audit now forbids the binding at source. **Re-tested by
+Jerry in real Figma after the fix, 2026-09-28: the Text component is right.**
+That is the first library primitive proven in Figma, and the alias sync with it. The percentage
 line-height and letter-spacing tokens upstream are therefore harmless but
 unbindable, and the `bindAs` on `line-height-normal` no longer matters for
 binding, though the alias it makes is still correct. It is the first library piece and the shape
