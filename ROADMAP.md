@@ -146,13 +146,29 @@ between the stated rule and the observed diff is reported, not resolved.
    default is the same hole as Figma omitting an alignment field.
 3. A stable part key on the element: `data-part`, which survives scoped-class
    hashing and says which element is the part.
-4. A diff yields three kinds of change. A subtree appearing or vanishing is
+4. A diff yields more kinds of change than three, and Button showed a fourth
+   on the first render: `iconPosition=right` MOVES the icon subtree, so a diff
+   by set-of-classes sees nothing. Subtree, class, attribute, text, and order. A subtree appearing or vanishing is
    `controls`, which the contract has. Text changing is a text property. A class
    or attribute changing on an element that stays is a **state**, which the
    contract does not model today. Decided: we want states, because in Figma
    `disabled`, `open` and `loading` are a boolean variant axis whose values
    restyle the same parts, which the builder already knows how to make. The field
    is designed once a real diff exists, not before.
+
+**The renderer exists** (figma-import-export 769bc85, `figma_render_component`).
+It lives in that repo, not in BoilerPlate, which Jerry ruled is consumed and never
+modified. It transpiles the component from BoilerPlate's source with esbuild,
+stubs the CSS-module import so `styles.button` is the string `button`, and
+compiles the SCSS with sass, which does not hash a module. So rendered class
+names and compiled selectors agree verbatim and the part key needs no `data-part`.
+Button renders 11 instances, each the defaults with one prop changed, every
+wrapper stating every prop. Confirmed by rendering: `icon` adds a subtree
+(a controls mapping the source rule never saw, since `icon` is a ReactNode, not a
+boolean); `variant` is read from the class directly; `disabled` adds only an
+attribute, the state case. The diff-to-spec reader is not built yet; a second
+component (Modal, then DataTable, which need bundling and possibly jsdom) is
+rendered first so the reader is built against a shape that has stopped moving.
 
 36 of the 110 read as state and hide nothing. A behavioural flag (`loop`,
 `autoplay`, `allowMultiple`) has no static DOM difference at all, so absent keeps
