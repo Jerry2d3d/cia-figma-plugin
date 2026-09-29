@@ -177,7 +177,7 @@ export default function DocsPage() {
             <div className={styles.stepBody}>
               <ol className={styles.steps}>
                 <li>Check the Collection dropdown says cia.</li>
-                <li>Button B, go to the folder below, and press Ctrl+A. It holds the 99 specs and nothing else.</li>
+                <li>Button B, go to the folder below, and press Ctrl+A. It holds the {MEASURED.specs} specs and nothing else.</li>
                 <li>Button C should read Build 99 components. Click it, then wait.</li>
               </ol>
               <CopyRow label="Button B · the component specs folder" value={PATHS.spec} />
@@ -197,8 +197,16 @@ export default function DocsPage() {
               <p className={styles.body}>
                 Components now arrive with their inner parts as nested frames, not just a styled
                 outer box. Open Checkbox or Dropdown in the layers panel and you should see named
-                children. Three still arrive empty, because their JSX could not be scanned, and the
-                panel says which.
+                children. {MEASURED.arriveEmpty} still arrive empty, because their JSX could not be
+                scanned, and the panel says which.
+              </p>
+              <p className={styles.body}>
+                Small pieces first, bigger ones after: the plugin orders the batch so a component is
+                built before anything that places it. Button, Link, Input, Tag, Popup and Checkbox come
+                out before the components that hold them, and those components carry real instances of
+                them rather than frames drawn to look alike. The panel says how many components place
+                library pieces. Open CustomizeModal&apos;s footer: the reset button should be a Button
+                instance, with Button&apos;s own variant and icon controls in the right panel.
               </p>
               <div className={styles.internalNote}>
                 <Alert variant="warning" title="Sizes are right but not themeable">
