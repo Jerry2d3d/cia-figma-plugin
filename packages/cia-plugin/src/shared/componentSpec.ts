@@ -321,6 +321,14 @@ export interface PartTreeNode {
   seenInPage?: boolean;
   /** The library component that rendered this node: an instance to place, not a frame to build. */
   libraryComponent?: string;
+  /**
+   * Which declaration inside that library's spec rendered it, when the spec
+   * holds several (Field is FieldError and FieldHelp over one stylesheet, and
+   * the manifest names only Field). Read with `libraryComponent`, never alone:
+   * FieldHelp has no spec of its own. The plugin builds such a spec as one set
+   * with a `declaration` variant axis and places the matching variant.
+   */
+  libraryDeclaration?: string;
   /** The scan's tag, only when it differs from `tag`. */
   scanTag?: string;
   /**

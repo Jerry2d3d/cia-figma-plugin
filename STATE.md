@@ -185,6 +185,15 @@ gap and both parts are built, which is this builder's safe default. The
 plugin reads `alternativeFrom` (which side produced a node's alternatives),
 not `from` (which side saw the node), since the two can disagree.
 
+**Field, and a spec that holds several components** (2026-09-29). Input's
+help and error lines are FieldError and FieldHelp, two declarations over one
+stylesheet, and BoilerPlate's manifest names only Field, so upstream keeps one
+spec and marks each placement with `libraryDeclaration`. This plugin builds
+such a spec as one set with a `declaration` variant per declaration, each from
+its own root, and places the variant a component asks for. That is a design
+choice (one Field set with two variants, rather than two components) made
+here as the default; it is reversible, and Jerry has been asked.
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)

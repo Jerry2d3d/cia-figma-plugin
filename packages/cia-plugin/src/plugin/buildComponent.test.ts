@@ -2814,16 +2814,19 @@ describe('a file with two public components and no base block', () => {
     expect(reported?.reason).not.toContain('base style block');
   });
 
-  it('admits when nothing chose, rather than implying something did', async () => {
+  it('builds one variant per declaration when nothing chose, rather than the first in the file', async () => {
     const { api } = createFakeApi();
     const spec = popupish();
-    // No declaration matches the component name either.
+    // No declaration matches the component name either. This used to fall back
+    // to file order and say so; since 2026-09-29 (Field) each declaration is a
+    // variant and a component placing it picks the one it wants.
     spec.component = 'Unrelated';
 
     const { result } = await buildComponent(spec, { collectionName: 'boilerplate' }, api);
 
-    const reported = result.gaps.find((gap) => gap.reason.includes('declares more than one thing'));
-    expect(reported?.reason).toContain('first in the file, with nothing to choose on');
+    expect(result.variantNames).toEqual(['declaration=Popover', 'declaration=Popupish']);
+    expect(result.gaps.find((gap) => gap.reason.includes('declares more than one thing'))).toBeUndefined();
+    expect(result.skipped.map((skip) => skip.reason)).toContainEqual(expect.stringContaining('nothing says which is the component'));
   });
 });
 
@@ -4414,5 +4417,90 @@ describe('alternatives observed on a rendered page', () => {
 
     expect(frameNamed(frameNamed(components[0], 'account')!, 'accountGroup')).toBeUndefined();
     expect(result.skipped.map((skip) => skip.reason)).toContainEqual(expect.stringContaining('do not all name each other'));
+  });
+});
+
+describe('a spec whose file declares several components', () => {
+  // Field: FieldError and FieldHelp over one stylesheet, and the manifest names only Field.
+  const field: ComponentSpec = {
+    specVersion: 2,
+    component: 'Field',
+    props: [],
+    tree: [
+      { selector: '.error', parent: null, tag: 'p', declaredIn: 'FieldError' },
+      { selector: '.help', parent: null, tag: 'p', declaredIn: 'FieldHelp' },
+    ],
+    styleBlocks: [
+      {
+        selector: '.error',
+        kind: 'part',
+        ciaCalls: [{ fn: 'color', args: ['text-primary'], property: 'color', state: 'default' }],
+      },
+      {
+        selector: '.help',
+        kind: 'part',
+        ciaCalls: [{ fn: 'color', args: ['text-inverse'], property: 'color', state: 'default' }],
+      },
+    ],
+  };
+
+  it('builds one variant per declaration, each from its own root', async () => {
+    const { api, components, sets } = createFakeApi();
+
+    const { result } = await buildComponent(field, { collectionName: 'boilerplate' }, api);
+
+    expect(result.variantNames).toEqual(['declaration=FieldError', 'declaration=FieldHelp']);
+    expect(sets).toHaveLength(1);
+    expect(boundColor(labelOf(components[0]).fills[0])).toBe('text-primary');
+    expect(boundColor(labelOf(components[1]).fills[0])).toBe('text-inverse');
+    // No gap claiming a choice by file order; a note saying what was built instead.
+    expect(result.gaps.map((gap) => gap.reason)).not.toContainEqual(expect.stringContaining('chosen by first in the file'));
+    expect(result.skipped.map((skip) => skip.reason)).toContainEqual(
+      expect.stringContaining('built as one set with a "declaration" variant per declaration'),
+    );
+  });
+
+  it('places the declaration a merged spec names, not the default', async () => {
+    const fieldSet = new FakeLibrarySet('Field', ['declaration=FieldError', 'declaration=FieldHelp']);
+    const { api, components } = createFakeApi('boilerplate', [], [fieldSet]);
+    const input: ComponentSpec = {
+      specVersion: 2,
+      component: 'Inputish',
+      props: [],
+      tree: [
+        { selector: '.inputWrapper', parent: null, tag: 'div', from: 'page' },
+        { selector: '.Field_help', parent: '.inputWrapper', tag: 'p', from: 'page', libraryComponent: 'Field', libraryDeclaration: 'FieldHelp' },
+        { selector: '.Field_error', parent: '.inputWrapper', tag: 'p', from: 'page', libraryComponent: 'Field', libraryDeclaration: 'FieldError' },
+      ],
+      styleBlocks: [{ selector: '.inputWrapper', kind: 'base', ciaCalls: [] }],
+    };
+
+    const { result } = await buildComponent(input, { collectionName: 'boilerplate' }, api);
+
+    const placed = components[0].children.filter((child) => child instanceof FakeInstance) as unknown as FakeInstance[];
+    expect(placed.map((instance) => instance.mainComponent.name)).toEqual(['declaration=FieldHelp', 'declaration=FieldError']);
+    expect(result.placed).toEqual(['Field']);
+  });
+
+  it('places the default and says so when the set has no such declaration', async () => {
+    const fieldSet = new FakeLibrarySet('Field');
+    const { api } = createFakeApi('boilerplate', [], [fieldSet]);
+    const input: ComponentSpec = {
+      specVersion: 2,
+      component: 'Inputish',
+      props: [],
+      tree: [
+        { selector: '.inputWrapper', parent: null, tag: 'div' },
+        { selector: '.Field_help', parent: '.inputWrapper', tag: 'p', libraryComponent: 'Field', libraryDeclaration: 'FieldHelp' },
+      ],
+      styleBlocks: [{ selector: '.inputWrapper', kind: 'base', ciaCalls: [] }],
+    };
+
+    const { result } = await buildComponent(input, { collectionName: 'boilerplate' }, api);
+
+    expect(result.skipped).toContainEqual({
+      where: '.Field_help',
+      reason: 'Field has no "declaration=FieldHelp" variant, so its default was placed; build Field from a spec that declares it',
+    });
   });
 });

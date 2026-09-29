@@ -121,12 +121,19 @@ export interface MeasuredLibrary {
  * stylesheet, which the export had skipped as "no single Field.tsx". 101 specs,
  * one more variant, three more bindings, one more build gap (two roots and
  * nothing to choose on), two more spec gaps.
+ *
+ * Then Field is built as one set with a variant per declaration (FieldError,
+ * FieldHelp) instead of the first in the file, and a component placing it
+ * picks the variant by `libraryDeclaration`: 292 variants, 5935 bindings, and
+ * the "chosen by file order" gap is gone (48). Only Field takes this path
+ * today; every other multi-declaration file has a base block or a name to
+ * choose by.
  */
 export const MEASURED: MeasuredLibrary = {
   specs: 101,
-  variants: 291,
-  bindings: 5932,
-  buildGaps: 49,
+  variants: 292,
+  bindings: 5935,
+  buildGaps: 48,
   specGaps: 70,
   arriveEmpty: 2,
 };

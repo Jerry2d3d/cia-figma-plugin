@@ -1666,6 +1666,8 @@ interface VariantPlan {
   blocks: StyleBlock[];
   /** Which value each axis takes, so variant-scoped part styling can be matched. */
   assignment: { prop: string; value: string }[];
+  /** The element this variant is built from, when the spec holds one declaration per variant. */
+  root?: string;
 }
 
 function cartesian(axes: VariantAxis[]): { prop: string; value: string }[][] {
@@ -1850,6 +1852,33 @@ function rootAbove(tree: PartTreeNode[], baseSelectors: string[], roots: string[
     });
   }
   return undefined;
+}
+
+/**
+ * The roots to build one variant each from, when a file declares several
+ * things that render markup and nothing chooses between them. Only when EVERY
+ * top belongs to a different declaration and the choice fell back to file
+ * order: a top chosen by the base block or the component's name is evidence,
+ * and two tops in one declaration are a component and a branch, not two
+ * components. In tree order, so the first declaration is the default variant.
+ */
+function declarationRoots(
+  tree: PartTreeNode[],
+  rootSelector: string | null,
+  orphanRoots: string[],
+  chosenBy: string,
+): { root: string; declaration: string }[] | null {
+  if (!rootSelector || orphanRoots.length === 0 || !chosenBy.startsWith('first in the file')) {
+    return null;
+  }
+  const roots = tree
+    .filter((node) => node.selector === rootSelector || orphanRoots.includes(node.selector))
+    .map((node) => ({ root: node.selector, declaration: node.declaredIn ?? '' }));
+  const declarations = new Set(roots.map(({ declaration }) => declaration));
+  if (roots.some(({ declaration }) => !declaration) || declarations.size !== roots.length) {
+    return null;
+  }
+  return roots;
 }
 
 /**
@@ -2187,7 +2216,21 @@ async function buildTree(
       if (library) {
         const found = api.findLibraryComponent(library);
         if (found) {
-          const source = found.type === 'COMPONENT_SET' ? found.defaultVariant : found;
+          let source = found.type === 'COMPONENT_SET' ? found.defaultVariant : found;
+          if (node.libraryDeclaration && found.type === 'COMPONENT_SET') {
+            const wanted = `declaration=${node.libraryDeclaration}`;
+            const variant = found.children.find(
+              (child): child is ComponentNode => child.type === 'COMPONENT' && child.name.split(', ').includes(wanted),
+            );
+            if (variant) {
+              source = variant;
+            } else {
+              skipped.push({
+                where: node.selector,
+                reason: `${library} has no "${wanted}" variant, so its default was placed; build ${library} from a spec that declares it`,
+              });
+            }
+          }
           const instance = source.createInstance();
           instance.name = placedName(node, library);
           parentFrame.appendChild(instance);
@@ -2929,10 +2972,16 @@ export async function buildComponent(
   const rootSelector = tree
     ? insideWrappers(tree, chosenRoot.rootSelector, built.styleBlocks, baseSelectors, resolver.skipped)
     : null;
+  // A file declaring several things that render markup, with nothing to choose
+  // between them, is built as one set with a variant per declaration rather
+  // than the first in the file: Field is FieldError and FieldHelp, and a
+  // component that places a Field says which one it wants.
+  const perDeclaration = tree ? declarationRoots(tree, rootSelector, orphanRoots, chosenBy) : null;
   // Only the chosen root's own subtree can be placed. A node under an orphan root
   // has no known position, and putting it somewhere plausible is the guess this
   // whole contract exists to avoid.
   const placeable = tree && rootSelector ? subtreeOf(tree, rootSelector) : new Set<string>();
+  perDeclaration?.forEach(({ root }) => subtreeOf(tree as PartTreeNode[], root).forEach((selector) => placeable.add(selector)));
   // A set of mutually exclusive class names is one element, so only the member
   // standing for the group keeps its place; the others are folded onto it.
   const { representative, shared, dropped } = tree
@@ -2988,7 +3037,16 @@ export async function buildComponent(
         'that render each other produce this',
     });
   }
-  if (orphanRoots.length > 0 && tree) {
+  if (perDeclaration && tree) {
+    resolver.skipped.push({
+      where: 'contract',
+      reason:
+        `this file declares ${perDeclaration.length} things that render markup (${perDeclaration
+          .map(({ declaration }) => declaration)
+          .join(', ')}) and nothing says which is the component, so it is built as one set with a ` +
+        '"declaration" variant per declaration; a component placing it picks the variant it wants',
+    });
+  } else if (orphanRoots.length > 0 && tree) {
     // Ten of the fourteen are one file declaring several things that render JSX,
     // not one component rendering several branches, so saying "could not be
     // connected" asserted a cause that is wrong more often than right. When the
@@ -3104,7 +3162,15 @@ export async function buildComponent(
     });
   }
 
-  const plans = planVariants(built, resolver.gaps);
+  const plans = perDeclaration
+    ? perDeclaration.flatMap(({ root, declaration }) =>
+        planVariants(built, resolver.gaps).map((plan) => ({
+          ...plan,
+          root,
+          name: plan.assignment.length === 0 ? `declaration=${declaration}` : `declaration=${declaration}, ${plan.name}`,
+        })),
+      )
+    : planVariants(built, resolver.gaps);
 
   // An axis whose blocks all resolve to nothing still multiplies the set. Checkbox
   // gains a `color` axis of four values whose declarations set the component's own
@@ -3135,10 +3201,17 @@ export async function buildComponent(
 
   // Six of 99 components get no tree rather than a partial one, and those keep
   // the previous shape: a root frame and a label.
-  const treeNodes = tree ? tree.filter((node) => placeable.has(node.selector)) : null;
-  const textHome = treeNodes ? textHomeSelector(treeNodes) : null;
+  const allTreeNodes = tree ? tree.filter((node) => placeable.has(node.selector)) : null;
+  // With one declaration per variant, each variant sees only its own subtree.
+  const nodesUnder = (root: string) => {
+    const inside = subtreeOf(tree as PartTreeNode[], root);
+    return (allTreeNodes as PartTreeNode[]).filter((node) => inside.has(node.selector));
+  };
 
   for (const plan of plans) {
+    const planRoot = plan.root ?? rootSelector;
+    const treeNodes = plan.root && allTreeNodes ? nodesUnder(plan.root) : allTreeNodes;
+    const textHome = treeNodes ? textHomeSelector(treeNodes) : null;
     const deferredFill: { frame: StyledFrame; axis: 'width' | 'height' }[] = [];
     const component = api.createComponent();
     component.name = plan.name;
@@ -3154,14 +3227,14 @@ export async function buildComponent(
     // component whose top is `.modal` inside an overlay, or `.menuPopup` around
     // `.menu`, has styling on that top element and it belongs on the root frame.
     // Then the base and variant blocks, which win over it the way a later rule does.
-    const rootOwn = rootSelector && !baseSelectors.includes(rootSelector) ? (opsBySelector.get(rootSelector) ?? []) : [];
+    const rootOwn = planRoot && !baseSelectors.includes(planRoot) ? (opsBySelector.get(planRoot) ?? []) : [];
     const ops = [...rootOwn, ...plan.blocks.flatMap((block) => opsByBlock.get(block) ?? [])];
     if (treeNodes) {
       // eslint-disable-next-line no-await-in-loop
       // The skip for a missing library piece is worth saying once, not once per
       // variant, so only the first plan's are kept.
       const treeSkips: BuildSkip[] = [];
-      const result = await buildTree(api, component, treeNodes, rootSelector, opsBySelector, placeholder, textHome, plan.assignment, deferredFill, treeSkips, ops, declaresWidth, declaresHeight);
+      const result = await buildTree(api, component, treeNodes, planRoot, opsBySelector, placeholder, textHome, plan.assignment, deferredFill, treeSkips, ops, declaresWidth, declaresHeight);
       if (plan === plans[0]) {
         resolver.skipped.push(...treeSkips);
       }
