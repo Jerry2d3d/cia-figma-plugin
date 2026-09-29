@@ -4254,3 +4254,46 @@ describe('color-static, the colour cia bakes in', () => {
     });
   });
 });
+
+describe('a spec merged from a rendered page', () => {
+  // CustomizeModal after figma-import-export 2312cba: a Checkbox the source scan
+  // never saw, a Button under its own class, and parts the page could not reach.
+  const merged: ComponentSpec = {
+    specVersion: 2,
+    component: 'Mergedish',
+    props: [],
+    treeSource: { page: 'full', seenInPage: 3, fromScanOnly: 1 },
+    tree: [
+      { selector: '.modal', parent: null, tag: 'div', from: 'scan', seenInPage: true },
+      { selector: '.footer', parent: '.modal', tag: 'div', from: 'scan', seenInPage: true },
+      { selector: '.Checkbox_checkboxWrapper', parent: '.footer', tag: 'Checkbox', from: 'page', libraryComponent: 'Checkbox' },
+      { selector: '.resetButton', parent: '.footer', tag: 'Button', from: 'scan', seenInPage: true, libraryComponent: 'Button' },
+      { selector: '.hexInput', parent: '.modal', tag: 'input', from: 'scan', seenInPage: false },
+    ],
+    styleBlocks: [{ selector: '.modal', kind: 'base', ciaCalls: [] }],
+  };
+
+  it('places the library piece the page found, named by the library rather than its root class', async () => {
+    const checkbox = new FakeLibrarySet('Checkbox');
+    const button = new FakeLibrarySet('Button');
+    const { api, components } = createFakeApi('boilerplate', [], [checkbox, button]);
+
+    const { result } = await buildComponent(merged, { collectionName: 'boilerplate' }, api);
+
+    const footer = frameNamed(components[0], 'footer')!;
+    const names = footer.children.filter((child) => child instanceof FakeInstance).map((child) => (child as unknown as FakeInstance).name);
+    expect(names).toEqual(['Checkbox', 'resetButton']);
+    expect(result.placed).toEqual(['Button', 'Checkbox']);
+  });
+
+  it('says which parts the page never showed, once each', async () => {
+    const { api, components } = createFakeApi();
+
+    const { result } = await buildComponent(merged, { collectionName: 'boilerplate' }, api);
+
+    expect(frameNamed(components[0], 'hexInput')).toBeDefined();
+    const unseen = result.skipped.filter((skip) => skip.reason.includes('the rendered page never showed it'));
+    expect(unseen).toHaveLength(1);
+    expect(unseen[0].where).toBe('.hexInput');
+  });
+});

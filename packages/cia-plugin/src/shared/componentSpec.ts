@@ -309,6 +309,22 @@ export interface PartTreeNode {
    * field alone. Absent on a single-declaration file and on older specs.
    */
   declaredIn?: string;
+  /**
+   * The fields a spec merged from a rendered page carries (figma-import-export
+   * 2312cba). The scan owns structure (parent, parents): it reads the JSX and
+   * sees every position, including ones behind state a render cannot reach. The
+   * page owns identity (tag, libraryComponent): it saw what rendered. A
+   * disagreement is kept beside the answer, never resolved quietly.
+   */
+  from?: 'page' | 'scan';
+  /** False: the scan found it and a static render could not reach it, so it is on another tab or behind a state. */
+  seenInPage?: boolean;
+  /** The library component that rendered this node: an instance to place, not a frame to build. */
+  libraryComponent?: string;
+  /** The scan's tag, only when it differs from `tag`. */
+  scanTag?: string;
+  /** The parent the page showed, only when it differs from `parent`. */
+  renderedUnder?: string;
 }
 
 export interface ComponentProp {
@@ -351,6 +367,8 @@ export interface ComponentSpec {
   styleBlocks: StyleBlock[];
   /** Null when the JSX scan could not account for everything; absent on older specs. */
   tree?: PartTreeNode[] | null;
+  /** On a merged spec: which page it was merged from and how many nodes each side contributed. */
+  treeSource?: { page: string; seenInPage: number; fromScanOnly: number };
   /** What the producer could not resolve. Absent on older specs. */
   gaps?: SpecGap[];
 }

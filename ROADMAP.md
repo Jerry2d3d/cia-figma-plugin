@@ -268,11 +268,10 @@ behind the only one needing typing:
 | No scrim or backdrop colour exists | One token | Whoever owns the token set. A dimmed backdrop is the one colour a dark theme must change, and it is currently a hardcoded `rgba()` in 7 places |
 | 12 hardcoded shadows | 12 edits | Anyone. `elevation()` already exists; these components just are not using it |
 
-**4. Promote three tokens into the base?** `space-2xs` is declared by
-boilerplate only, `modal-radius` by three themes, `tooltip-radius` by one. If a
-component using any theme should get them, they belong in the base. The other
-five varying tokens look deliberate: a theme wanting square cards declares no
-card radius.
+**4. Resolved for space-2xs, without Jerry (2026-09-28).** cia fixed it at the
+cause (faa24cf: the density knob skipped 2xs), so all 24 theme blocks declare
+it and the promote ask is retired. modal-radius and tooltip-radius are the
+remaining two, and they are small.
 
 **5. Resolved without Jerry (2026-09-28).** The typography scale was one step
 per axis; the exporter now emits the 44 tokens cia computes, and the plugin binds

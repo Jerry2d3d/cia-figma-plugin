@@ -144,6 +144,19 @@ code would not. "No base block; the root takes its own part styling" is a note,
 not a gap, since nothing is wrong. Build gaps 67 to 48. What the panel calls a
 gap is now only what could not be built.
 
+**The first page-to-spec reader landed** (figma-import-export 2312cba, for
+CustomizeModal only until Jerry has compared it). A merged spec keeps the
+scan's structure (it sees every position, including tabs a render cannot
+reach) and takes the page's identity (what actually rendered). Three library
+nodes: a Button in the header, the reset Button in the footer, and a Checkbox
+the source scan never found, where this plugin had been drawing a frame. Nodes
+the page never showed carry `seenInPage: false` and the panel says so. The
+plugin places by `libraryComponent`, names a page-found instance by its
+library, and consumes everything else unchanged. Compiled CSS resolved all 25
+of CustomizeModal's tokens by name, so the second half (bindings and layout
+from the page's CSS) needs no Sass knowledge. Retired upstream the same hour:
+the space-2xs ask, fixed at the cause in cia (faa24cf).
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)

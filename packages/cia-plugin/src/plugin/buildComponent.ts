@@ -2072,6 +2072,7 @@ async function buildTree(
   // Looked up once: the same set serves every node, and a page has one.
   const textLibrary = api.findLibraryComponent(TEXT_LIBRARY_NAME);
   let saidBuildTextFirst = false;
+  const unseenSaid = new Set<string>();
 
   const opsFor = (selector: string) => [
     ...(opsBySelector.get(selector) ?? []),
@@ -2129,7 +2130,7 @@ async function buildTree(
         if (found) {
           const source = found.type === 'COMPONENT_SET' ? found.defaultVariant : found;
           const instance = source.createInstance();
-          instance.name = layerName(node.selector);
+          instance.name = placedName(node, library);
           parentFrame.appendChild(instance);
           record(node.selector, instance);
           placed.push(library);
@@ -2149,6 +2150,15 @@ async function buildTree(
       parentFrame.appendChild(frame);
       record(node.selector, frame);
       built += 1;
+      if (node.seenInPage === false && !unseenSaid.has(node.selector)) {
+        unseenSaid.add(node.selector);
+        skipped.push({
+          where: node.selector,
+          reason:
+            'built from the source scan; the rendered page never showed it, so it is on another tab or behind a ' +
+            'state, and its looks are unchecked against a render',
+        });
+      }
 
       const isTextHome = node.selector === textHome;
       const textName = isTextHome ? 'label' : layerName(node.selector);
@@ -2370,10 +2380,26 @@ const POLYMORPHIC_TAGS = new Set(['Component']);
  * name as written, so `.resetButton` with tag `Button` is a Button.
  */
 export function libraryComponentFor(node: PartTreeNode): string | null {
+  // A merged spec says it outright, from what rendered. The tag is the scan's
+  // way of saying the same thing.
+  if (node.libraryComponent) {
+    return node.libraryComponent;
+  }
   if (!/^[A-Z]/.test(node.tag) || POLYMORPHIC_TAGS.has(node.tag)) {
     return null;
   }
   return node.tag;
+}
+
+/**
+ * The layer name for a placed instance. A page-found node's selector is the
+ * library's own root class, `.Button_button`, which names nothing a designer
+ * would look for; the library name does. A component's own class for it
+ * (`.resetButton`) is kept, since that is what the code calls it.
+ */
+function placedName(node: PartTreeNode, library: string): string {
+  const own = layerName(node.selector);
+  return own.startsWith(`${library}_`) ? library : own;
 }
 
 /**
