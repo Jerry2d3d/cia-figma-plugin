@@ -2015,6 +2015,12 @@ function groupAlternatives(tree: PartTreeNode[]): {
       // so the set is one link OR three parts, not a class on several elements.
       // Build the branch that holds the most, and everything that can stand
       // beside it; set the rest aside and say what was built instead.
+      //
+      // Scan-found sets keep the refusal below on the grounds that the scan's
+      // relation may span elements. Measured upstream (figma-import-export
+      // 4b7db30): today it does not, on either side, and that is pinned there.
+      // So this split is conservative rather than load-bearing; kept because
+      // refusing where nothing here can verify is the right default.
       if (members.some((member) => bySelector.get(member)?.from === 'page')) {
         const byRichness = [...members].sort((a, b) => size(b) - size(a) || members.indexOf(a) - members.indexOf(b));
         const kept: string[] = [];
