@@ -4337,12 +4337,12 @@ describe('alternatives observed on a rendered page', () => {
     props: [],
     tree: [
       { selector: '.modal', parent: null, tag: 'dialog', from: 'page' },
-      { selector: '.modalFooter', parent: '.modal', tag: 'div', from: 'page', alternativeTo: ['.modalFooterBar'] },
-      { selector: '.modalFooterBar', parent: '.modal', tag: 'div', from: 'page', alternativeTo: ['.modalFooter'] },
+      { selector: '.modalFooter', parent: '.modal', tag: 'div', from: 'page', alternativeFrom: 'page', alternativeTo: ['.modalFooterBar'] },
+      { selector: '.modalFooterBar', parent: '.modal', tag: 'div', from: 'page', alternativeFrom: 'page', alternativeTo: ['.modalFooter'] },
       { selector: '.Button_button', parent: '.modalFooterBar', tag: 'Button', from: 'page', libraryComponent: 'Button' },
-      { selector: '.confirmError', parent: '.modalFooterBar', tag: 'Button', from: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmSuccess', '.confirmWarning'] },
-      { selector: '.confirmWarning', parent: '.modalFooterBar', tag: 'Button', from: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmError', '.confirmSuccess'] },
-      { selector: '.confirmSuccess', parent: '.modalFooterBar', tag: 'Button', from: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmError', '.confirmWarning'] },
+      { selector: '.confirmError', parent: '.modalFooterBar', tag: 'Button', from: 'page', alternativeFrom: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmSuccess', '.confirmWarning'] },
+      { selector: '.confirmWarning', parent: '.modalFooterBar', tag: 'Button', from: 'page', alternativeFrom: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmError', '.confirmSuccess'] },
+      { selector: '.confirmSuccess', parent: '.modalFooterBar', tag: 'Button', from: 'page', alternativeFrom: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmError', '.confirmWarning'] },
     ],
     styleBlocks: [{ selector: '.modal', kind: 'base', ciaCalls: [] }],
   };
@@ -4373,10 +4373,10 @@ describe('alternatives observed on a rendered page', () => {
     tree: [
       { selector: '.root', parent: null, tag: 'header', from: 'page' },
       { selector: '.account', parent: '.root', tag: 'div', from: 'page' },
-      { selector: '.loginTrigger', parent: '.account', tag: 'a', from: 'page', alternativeTo: ['.accountGroup', '.themeToggleSlot', '.utilityIcons'] },
-      { selector: '.utilityIcons', parent: '.account', tag: 'div', from: 'page', alternativeTo: ['.loginTrigger'] },
-      { selector: '.themeToggleSlot', parent: '.account', tag: 'div', from: 'page', alternativeTo: ['.loginTrigger'] },
-      { selector: '.accountGroup', parent: '.account', tag: 'div', from: 'page', alternativeTo: ['.loginTrigger'] },
+      { selector: '.loginTrigger', parent: '.account', tag: 'a', from: 'page', alternativeFrom: 'page', alternativeTo: ['.accountGroup', '.themeToggleSlot', '.utilityIcons'] },
+      { selector: '.utilityIcons', parent: '.account', tag: 'div', from: 'page', alternativeFrom: 'page', alternativeTo: ['.loginTrigger'] },
+      { selector: '.themeToggleSlot', parent: '.account', tag: 'div', from: 'page', alternativeFrom: 'page', alternativeTo: ['.loginTrigger'] },
+      { selector: '.accountGroup', parent: '.account', tag: 'div', from: 'page', alternativeFrom: 'page', alternativeTo: ['.loginTrigger'] },
       { selector: '.accountTrigger', parent: '.accountGroup', tag: 'button', from: 'page' },
       { selector: '.Avatar_avatar', parent: '.accountTrigger', tag: 'Avatar', from: 'page', libraryComponent: 'Avatar' },
     ],
@@ -4407,7 +4407,7 @@ describe('alternatives observed on a rendered page', () => {
     const { api, components } = createFakeApi();
     const scanned: ComponentSpec = {
       ...topNav,
-      tree: topNav.tree!.map((node) => ({ ...node, from: 'scan' as const })),
+      tree: topNav.tree!.map((node) => ({ ...node, from: 'scan' as const, alternativeFrom: 'scan' as const })),
     };
 
     const { result } = await buildComponent(scanned, { collectionName: 'boilerplate' }, api);

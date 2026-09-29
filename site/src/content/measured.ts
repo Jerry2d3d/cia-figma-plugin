@@ -104,13 +104,21 @@ export interface MeasuredLibrary {
  * footer's blocks replaced part of what the fuller tree had bound; 33
  * positions place a piece, Modal's two footer Buttons and TopNav's Avatar
  * among them.
+ *
+ * Then sixteen small form components got pages and merged trees (upstream
+ * 59f91a5), Input gaining two Field placements the scan never saw, and four
+ * components an `undecided-exclusivity` spec gap (64 to 68) where parts never
+ * rendered together but nothing proves they exclude each other, so both are
+ * built. Bindings 5947 to 5929: upstream reports BoilerPlate rewrote
+ * DesignSandbox in the same window (four roots where it had one), and this
+ * side has not diffed the 18 to a component; the number is the fact.
  */
 export const MEASURED: MeasuredLibrary = {
   specs: 100,
   variants: 290,
-  bindings: 5947,
+  bindings: 5929,
   buildGaps: 48,
-  specGaps: 64,
+  specGaps: 68,
   arriveEmpty: 2,
 };
 

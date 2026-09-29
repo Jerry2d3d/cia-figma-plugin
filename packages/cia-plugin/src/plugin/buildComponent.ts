@@ -2020,8 +2020,12 @@ function groupAlternatives(tree: PartTreeNode[]): {
       // relation may span elements. Measured upstream (figma-import-export
       // 4b7db30): today it does not, on either side, and that is pinned there.
       // So this split is conservative rather than load-bearing; kept because
-      // refusing where nothing here can verify is the right default.
-      if (members.some((member) => bySelector.get(member)?.from === 'page')) {
+      // refusing where nothing here can verify is the right default. And since
+      // 59f91a5 the page marks only PROVEN exclusives; an unproven pair is left
+      // unmarked and named in an undecided-exclusivity gap, so both are built.
+      // `alternativeFrom`, not `from`: a node the page saw can still carry the
+      // scan's alternatives, and only the page's are proven exclusive.
+      if (members.some((member) => bySelector.get(member)?.alternativeFrom === 'page')) {
         const byRichness = [...members].sort((a, b) => size(b) - size(a) || members.indexOf(a) - members.indexOf(b));
         const kept: string[] = [];
         byRichness.forEach((member) => {

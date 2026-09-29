@@ -173,6 +173,18 @@ link, the rest set aside and named. The first run drew the empty slot and lost
 the Buttons, which is why the rule exists. cia's `space(none)` is zero here now, not a missing
 token.
 
+**Sixteen small form components have pages and merged trees** (2026-09-29,
+upstream 59f91a5): Checkbox, Radio, Switch, ToggleButton, Input, Textarea,
+SelectButton, Dropdown, Slider, Tag, Badge, Link, Chip, Avatar, Tooltip,
+Spinner. Input's help and error lines are a **Field** component the scan never
+saw, placed now. Upstream also withdrew an unsound rule the batch exposed:
+"never rendered together" is true of any two parts gated by different props, so
+page exclusivity is now only claimed when proven (a witness render, or one
+element under another class); the rest is named in an `undecided-exclusivity`
+gap and both parts are built, which is this builder's safe default. The
+plugin reads `alternativeFrom` (which side produced a node's alternatives),
+not `from` (which side saw the node), since the two can disagree.
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)

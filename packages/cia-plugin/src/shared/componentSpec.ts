@@ -323,6 +323,13 @@ export interface PartTreeNode {
   libraryComponent?: string;
   /** The scan's tag, only when it differs from `tag`. */
   scanTag?: string;
+  /**
+   * Which side produced THIS NODE'S `alternativeTo`. `from` describes the node,
+   * not the field: a node the page saw can carry the scan's alternatives, so
+   * the two can disagree. Page exclusivity is proven (a witness render, or the
+   * same element under another class); anything unproven is not marked at all.
+   */
+  alternativeFrom?: 'scan' | 'page';
   /** The parent the page showed, only when it differs from `parent`. */
   renderedUnder?: string;
 }
