@@ -307,6 +307,18 @@ describeLibrary('the whole shipped library', () => {
       const { result } = await buildComponent(spec, { collectionName: 'cia' }, api);
 
       totals.variants += result.variantNames.length;
+      // CIA_SHOW=Modal,TopNav prints one component's full report, for the day a
+      // total moves and the cause has to be named rather than guessed at.
+      if ((process.env.CIA_SHOW ?? '').split(',').includes(result.component)) {
+        // eslint-disable-next-line no-console
+        console.log(
+          [
+            `--- ${result.component}: ${result.variantNames.length} variants, ${result.bindings} bindings, built from ${result.builtFrom}, places ${result.placed.join(', ') || 'nothing'}`,
+            ...result.gaps.map((gap) => `  gap ${gap.where}: ${gap.reason}`),
+            ...result.skipped.map((skip) => `  skip ${skip.where}: ${skip.reason}`),
+          ].join('\n'),
+        );
+      }
       if (result.variantNames.length > 1) {
         sets.push(`${result.component} ${result.variantNames.length}`);
       }

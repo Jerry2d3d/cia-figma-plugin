@@ -90,11 +90,17 @@ export interface MeasuredLibrary {
  * the panel: `color-static(x)` is bound to x and noted (7 bindings gained),
  * and "no base block; the root takes its own part styling" is a note, since
  * nothing is wrong. Build gaps 67 to 48, bindings 5789.
+ *
+ * Then the page-to-spec reader widened to Modal and TopNav (upstream 6668617):
+ * two components that had no tree at all now have one from their rendered
+ * page, 7 and 20 nodes, and bind their parts. Bindings 5789 to 5959. Gaps
+ * stayed at 48 only because one new gap, Modal's `padding: none md` asking for
+ * a token named space-none, was fixed here the same hour: cia's `none` is zero.
  */
 export const MEASURED: MeasuredLibrary = {
   specs: 100,
   variants: 290,
-  bindings: 5789,
+  bindings: 5959,
   buildGaps: 48,
   specGaps: 64,
   arriveEmpty: 2,

@@ -4297,3 +4297,32 @@ describe('a spec merged from a rendered page', () => {
     expect(unseen[0].where).toBe('.hexInput');
   });
 });
+
+describe("cia's none spacing keyword", () => {
+  it('is zero, not a missing token', async () => {
+    const { api, components } = createFakeApi();
+    const spec: ComponentSpec = {
+      specVersion: 2,
+      component: 'Noneish',
+      props: [],
+      styleBlocks: [
+        {
+          selector: '.header',
+          kind: 'base',
+          // Modal's header: `padding: space(none) space(md)`, no vertical padding, md horizontal.
+          ciaCalls: [
+            { fn: 'space', args: ['none'], property: 'padding', state: 'default' },
+            { fn: 'space', args: ['md'], property: 'padding', state: 'default' },
+          ],
+        },
+      ],
+    };
+
+    const { result } = await buildComponent(spec, { collectionName: 'boilerplate' }, api);
+
+    expect(result.gaps).toEqual([]);
+    expect(components[0].paddingTop).toBe(0);
+    expect(components[0].paddingBottom).toBe(0);
+    expect((components[0] as unknown as { bound: Record<string, string> }).bound?.paddingLeft ?? 'space-md').toBe('space-md');
+  });
+});

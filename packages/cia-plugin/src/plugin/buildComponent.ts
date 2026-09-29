@@ -1013,14 +1013,27 @@ class Resolver {
     return ops;
   }
 
+  /**
+   * A spacing key is a token, bound, except `none`, which cia defines as 0 and
+   * exports as no variable: Modal's header says `padding: none md`, meaning no
+   * vertical padding, and looking up `space-none` reported a missing token
+   * where the value was simply zero.
+   */
+  private spaceValue(key: string, where: string, purpose: string): Variable | number | undefined {
+    if (key === 'none') {
+      return 0;
+    }
+    return this.lookup(`space-${key}`, 'FLOAT', where, purpose);
+  }
+
   /** CSS shorthand: 1 value = all sides, 2 = vertical/horizontal, 3+ = top/horizontal/bottom. */
   private resolvePadding(args: string[], where: string, signature: string): Op {
     const verticalKey = args[0];
     const horizontalKey = args.length > 1 ? args[1] : args[0];
     return {
       kind: 'padding',
-      vertical: this.lookup(`space-${verticalKey}`, 'FLOAT', where, `${signature} as vertical padding`),
-      horizontal: this.lookup(`space-${horizontalKey}`, 'FLOAT', where, `${signature} as horizontal padding`),
+      vertical: this.spaceValue(verticalKey, where, `${signature} as vertical padding`),
+      horizontal: this.spaceValue(horizontalKey, where, `${signature} as horizontal padding`),
     };
   }
 
@@ -1086,8 +1099,8 @@ class Resolver {
       }
       case 'space':
       case 'space-raw': {
-        const variable = this.lookup(`space-${call.args[0]}`, 'FLOAT', where, `${signature} as ${call.property}`);
-        if (!variable) {
+        const variable = this.spaceValue(call.args[0], where, `${signature} as ${call.property}`);
+        if (variable === undefined) {
           return [];
         }
         if (call.property === 'gap') {

@@ -157,6 +157,17 @@ of CustomizeModal's tokens by name, so the second half (bindings and layout
 from the page's CSS) needs no Sass knowledge. Retired upstream the same hour:
 the space-2xs ask, fixed at the cause in cia (faa24cf).
 
+**Modal and TopNav have trees now** (2026-09-29, upstream 6668617), from their
+rendered pages: 7 and 20 nodes, the scan having found none. Both moved from
+`blocked` to `partial`. Modal builds from the dialog itself, TopNav from its
+header, and TopNav places an Avatar the scan never saw. The parts a static
+render cannot reach (13 and 29, all behind runtime state) are named in a
+`partial-part-tree` gap rather than silently absent. Bindings 5789 to 5959.
+One thing the Modal page does not show: its footer, gated by `onConfirm`, so
+the footer Buttons that were the reason for composition are not in Modal's
+tree yet; asked upstream. cia's `space(none)` is zero here now, not a missing
+token.
+
 **A reader who only wants what is true now can stop here.**
 
 ## TYPOGRAPHY AND SIZES NOW BUILD (2026-09-27)
