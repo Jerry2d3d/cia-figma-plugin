@@ -109,16 +109,25 @@ export interface MeasuredLibrary {
  * 59f91a5), Input gaining two Field placements the scan never saw, and four
  * components an `undecided-exclusivity` spec gap (64 to 68) where parts never
  * rendered together but nothing proves they exclude each other, so both are
- * built. Bindings 5947 to 5929: upstream reports BoilerPlate rewrote
- * DesignSandbox in the same window (four roots where it had one), and this
- * side has not diffed the 18 to a component; the number is the fact.
+ * built. Bindings 5947 to 5929. This note first blamed BoilerPlate's
+ * DesignSandbox rewrite; upstream diffed it and DesignSandbox moved bindings
+ * UP by 65, so that was the wrong owner. The mechanism that fits is the one
+ * the merge asks this builder to do less of: eleven parts newly folded as
+ * proven alternatives in the form set (Radio's and Textarea's error/help
+ * lines, Input's status icons, Chip's icon/image) carrying about that many
+ * bindable calls. Given as upstream's arithmetic, not diffed here.
+ *
+ * Then Field got a spec (upstream d5010ea): FieldError and FieldHelp over one
+ * stylesheet, which the export had skipped as "no single Field.tsx". 101 specs,
+ * one more variant, three more bindings, one more build gap (two roots and
+ * nothing to choose on), two more spec gaps.
  */
 export const MEASURED: MeasuredLibrary = {
-  specs: 100,
-  variants: 290,
-  bindings: 5929,
-  buildGaps: 48,
-  specGaps: 68,
+  specs: 101,
+  variants: 291,
+  bindings: 5932,
+  buildGaps: 49,
+  specGaps: 70,
   arriveEmpty: 2,
 };
 
