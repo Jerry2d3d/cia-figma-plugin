@@ -1968,11 +1968,20 @@ function reportModifiers(tree: PartTreeNode[], skipped: BuildSkip[]): void {
 function groupAlternatives(tree: PartTreeNode[]): {
   representative: Map<string, string>;
   shared: PartTreeNode[];
+  /** Page-observed exclusives set aside because a richer branch that never co-occurs with them is built. */
+  dropped: { node: PartTreeNode; keptInstead: string[] }[];
 } {
   const bySelector = new Map(tree.map((node) => [node.selector, node]));
   const representative = new Map<string, string>();
   const shared: PartTreeNode[] = [];
+  const dropped: { node: PartTreeNode; keptInstead: string[] }[] = [];
   const seen = new Set<string>();
+  // How much of the component hangs off a member: the branch with the most
+  // parts is the one worth building, since a designer can hide parts of a
+  // built branch and cannot conjure an unbuilt one.
+  const size = (selector: string) => subtreeOf(tree, selector).size;
+  const exclusive = (a: string, b: string) =>
+    (bySelector.get(a)?.alternativeTo ?? []).includes(b) || (bySelector.get(b)?.alternativeTo ?? []).includes(a);
 
   tree.forEach((node) => {
     const alternatives = node.alternativeTo;
@@ -2000,6 +2009,29 @@ function groupAlternatives(tree: PartTreeNode[]): {
       return members.every((candidate) => named.has(candidate));
     });
     if (!isOneElement) {
+      // From a rendered page the relation is observed co-occurrence: two nodes
+      // never in the same render. TopNav's logged-out link excludes each of the
+      // logged-in cluster, and the cluster's members co-occur with each other,
+      // so the set is one link OR three parts, not a class on several elements.
+      // Build the branch that holds the most, and everything that can stand
+      // beside it; set the rest aside and say what was built instead.
+      if (members.some((member) => bySelector.get(member)?.from === 'page')) {
+        const byRichness = [...members].sort((a, b) => size(b) - size(a) || members.indexOf(a) - members.indexOf(b));
+        const kept: string[] = [];
+        byRichness.forEach((member) => {
+          if (!kept.some((other) => exclusive(other, member))) {
+            kept.push(member);
+          }
+        });
+        members.forEach((member) => {
+          seen.add(member);
+          const found = bySelector.get(member);
+          if (found && !kept.includes(member)) {
+            dropped.push({ node: found, keptInstead: kept.filter((other) => exclusive(other, member)) });
+          }
+        });
+        return;
+      }
       members.forEach((member) => {
         const found = bySelector.get(member);
         if (found && !seen.has(member)) {
@@ -2009,13 +2041,17 @@ function groupAlternatives(tree: PartTreeNode[]): {
       });
       return;
     }
+    // One element under several names: the name whose branch holds the most
+    // parts stands for it, so Modal's footer is the bar with its buttons rather
+    // than the empty slot that never co-occurs with it.
+    const stands = [...members].sort((a, b) => size(b) - size(a) || members.indexOf(a) - members.indexOf(b))[0];
     members.forEach((member) => {
       seen.add(member);
-      representative.set(member, node.selector);
+      representative.set(member, stands);
     });
   });
 
-  return { representative, shared };
+  return { representative, shared, dropped };
 }
 
 /**
@@ -2889,9 +2925,10 @@ export async function buildComponent(
   const placeable = tree && rootSelector ? subtreeOf(tree, rootSelector) : new Set<string>();
   // A set of mutually exclusive class names is one element, so only the member
   // standing for the group keeps its place; the others are folded onto it.
-  const { representative, shared } = tree
+  const { representative, shared, dropped } = tree
     ? groupAlternatives(tree)
-    : { representative: new Map<string, string>(), shared: [] as PartTreeNode[] };
+    : { representative: new Map<string, string>(), shared: [] as PartTreeNode[], dropped: [] };
+  dropped.forEach(({ node }) => placeable.delete(node.selector));
   representative.forEach((stands, member) => {
     if (member !== stands) {
       placeable.delete(member);
@@ -2907,8 +2944,16 @@ export async function buildComponent(
       resolver.skipped.push({
         where: stands,
         reason:
-          `built as one element with no styling: ${members.join(' and ')} are mutually exclusive names for it, ` +
-          'exactly one applies at a time, and nothing says which is the default',
+          `built as one element: ${members.join(' and ')} are mutually exclusive names for it, exactly one ` +
+          `applies at a time, and ${stands} stands for it because its branch holds the most parts`,
+      });
+    });
+    dropped.forEach(({ node, keptInstead }) => {
+      resolver.skipped.push({
+        where: node.selector,
+        reason:
+          `not built: it never renders together with ${keptInstead.join(' and ')}, which hold more parts and are ` +
+          'built instead; hide those to see where this would go',
       });
     });
     shared.forEach((node) => {

@@ -2445,7 +2445,8 @@ describe('classes that are mutually exclusive names for one element', () => {
     expect(frameNamed(components[0], 'iconIn')).toBeUndefined();
     const reported = result.skipped.find((s) => s.where === '.iconOut' && s.reason.includes('mutually exclusive'));
     expect(reported?.reason).toContain('.iconOut and .iconIn');
-    expect(reported?.reason).toContain('nothing says which is the default');
+    // Since 2026-09-29 the richer branch stands for the element; on a tie, the first.
+    expect(reported?.reason).toContain('stands for it because its branch holds the most parts');
   });
 
   it('takes no styling from either branch, because exactly one applies', async () => {
@@ -4324,5 +4325,94 @@ describe("cia's none spacing keyword", () => {
     expect(components[0].paddingTop).toBe(0);
     expect(components[0].paddingBottom).toBe(0);
     expect((components[0] as unknown as { bound: Record<string, string> }).bound?.paddingLeft ?? 'space-md').toBe('space-md');
+  });
+});
+
+describe('alternatives observed on a rendered page', () => {
+  // Modal after figma-import-export 9481890: the custom footer slot and the
+  // Cancel/Confirm bar never co-occur, and the three confirm classes are one button.
+  const modal: ComponentSpec = {
+    specVersion: 2,
+    component: 'Footerish',
+    props: [],
+    tree: [
+      { selector: '.modal', parent: null, tag: 'dialog', from: 'page' },
+      { selector: '.modalFooter', parent: '.modal', tag: 'div', from: 'page', alternativeTo: ['.modalFooterBar'] },
+      { selector: '.modalFooterBar', parent: '.modal', tag: 'div', from: 'page', alternativeTo: ['.modalFooter'] },
+      { selector: '.Button_button', parent: '.modalFooterBar', tag: 'Button', from: 'page', libraryComponent: 'Button' },
+      { selector: '.confirmError', parent: '.modalFooterBar', tag: 'Button', from: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmSuccess', '.confirmWarning'] },
+      { selector: '.confirmWarning', parent: '.modalFooterBar', tag: 'Button', from: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmError', '.confirmSuccess'] },
+      { selector: '.confirmSuccess', parent: '.modalFooterBar', tag: 'Button', from: 'page', libraryComponent: 'Button', alternativeTo: ['.confirmError', '.confirmWarning'] },
+    ],
+    styleBlocks: [{ selector: '.modal', kind: 'base', ciaCalls: [] }],
+  };
+
+  it('builds the footer bar with its two buttons, not the empty slot and not four buttons', async () => {
+    const button = new FakeLibrarySet('Button');
+    const { api, components } = createFakeApi('boilerplate', [], [button]);
+
+    const { result } = await buildComponent(modal, { collectionName: 'boilerplate' }, api);
+
+    const bar = frameNamed(components[0], 'modalFooterBar')!;
+    expect(bar).toBeDefined();
+    expect(frameNamed(components[0], 'modalFooter')).toBeUndefined();
+    const buttons = bar.children.filter((child) => child instanceof FakeInstance);
+    expect(buttons).toHaveLength(2);
+    expect(result.placed).toEqual(['Button']);
+    expect(result.skipped.map((skip) => skip.reason)).toContainEqual(
+      expect.stringContaining('.modalFooterBar stands for it because its branch holds the most parts'),
+    );
+  });
+
+  // TopNav: the logged-out link excludes each member of the logged-in cluster,
+  // and the cluster's members co-occur, so this is one link OR three parts.
+  const topNav: ComponentSpec = {
+    specVersion: 2,
+    component: 'Navish',
+    props: [],
+    tree: [
+      { selector: '.root', parent: null, tag: 'header', from: 'page' },
+      { selector: '.account', parent: '.root', tag: 'div', from: 'page' },
+      { selector: '.loginTrigger', parent: '.account', tag: 'a', from: 'page', alternativeTo: ['.accountGroup', '.themeToggleSlot', '.utilityIcons'] },
+      { selector: '.utilityIcons', parent: '.account', tag: 'div', from: 'page', alternativeTo: ['.loginTrigger'] },
+      { selector: '.themeToggleSlot', parent: '.account', tag: 'div', from: 'page', alternativeTo: ['.loginTrigger'] },
+      { selector: '.accountGroup', parent: '.account', tag: 'div', from: 'page', alternativeTo: ['.loginTrigger'] },
+      { selector: '.accountTrigger', parent: '.accountGroup', tag: 'button', from: 'page' },
+      { selector: '.Avatar_avatar', parent: '.accountTrigger', tag: 'Avatar', from: 'page', libraryComponent: 'Avatar' },
+    ],
+    styleBlocks: [{ selector: '.root', kind: 'base', ciaCalls: [] }],
+  };
+
+  it('builds the richer cluster and sets the exclusive link aside, saying what was built instead', async () => {
+    const avatar = new FakeLibrarySet('Avatar');
+    const { api, components } = createFakeApi('boilerplate', [], [avatar]);
+
+    const { result } = await buildComponent(topNav, { collectionName: 'boilerplate' }, api);
+
+    const account = frameNamed(components[0], 'account')!;
+    expect(frameNamed(account, 'accountGroup')).toBeDefined();
+    expect(frameNamed(account, 'utilityIcons')).toBeDefined();
+    expect(frameNamed(account, 'themeToggleSlot')).toBeDefined();
+    expect(frameNamed(account, 'loginTrigger')).toBeUndefined();
+    expect(result.placed).toEqual(['Avatar']);
+    expect(result.skipped).toContainEqual({
+      where: '.loginTrigger',
+      reason:
+        'not built: it never renders together with .accountGroup and .themeToggleSlot and .utilityIcons, which hold ' +
+        'more parts and are built instead; hide those to see where this would go',
+    });
+  });
+
+  it('leaves a scan-found ambiguous set alone, since there the relation may span elements', async () => {
+    const { api, components } = createFakeApi();
+    const scanned: ComponentSpec = {
+      ...topNav,
+      tree: topNav.tree!.map((node) => ({ ...node, from: 'scan' as const })),
+    };
+
+    const { result } = await buildComponent(scanned, { collectionName: 'boilerplate' }, api);
+
+    expect(frameNamed(frameNamed(components[0], 'account')!, 'accountGroup')).toBeUndefined();
+    expect(result.skipped.map((skip) => skip.reason)).toContainEqual(expect.stringContaining('do not all name each other'));
   });
 });

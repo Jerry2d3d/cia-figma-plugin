@@ -96,11 +96,19 @@ export interface MeasuredLibrary {
  * page, 7 and 20 nodes, and bind their parts. Bindings 5789 to 5959. Gaps
  * stayed at 48 only because one new gap, Modal's `padding: none md` asking for
  * a token named space-none, was fixed here the same hour: cia's `none` is zero.
+ *
+ * Then Modal's footer reached its tree (upstream 9481890, reading every render
+ * rather than the fullest) and this side learned to choose among alternatives
+ * by richness: the footer bar with its buttons over the empty slot, the
+ * logged-in cluster over the login link. Bindings 5959 to 5947, since the
+ * footer's blocks replaced part of what the fuller tree had bound; 33
+ * positions place a piece, Modal's two footer Buttons and TopNav's Avatar
+ * among them.
  */
 export const MEASURED: MeasuredLibrary = {
   specs: 100,
   variants: 290,
-  bindings: 5959,
+  bindings: 5947,
   buildGaps: 48,
   specGaps: 64,
   arriveEmpty: 2,

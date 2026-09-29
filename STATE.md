@@ -163,9 +163,14 @@ rendered pages: 7 and 20 nodes, the scan having found none. Both moved from
 header, and TopNav places an Avatar the scan never saw. The parts a static
 render cannot reach (13 and 29, all behind runtime state) are named in a
 `partial-part-tree` gap rather than silently absent. Bindings 5789 to 5959.
-One thing the Modal page does not show: its footer, gated by `onConfirm`, so
-the footer Buttons that were the reason for composition are not in Modal's
-tree yet; asked upstream. cia's `space(none)` is zero here now, not a missing
+Modal's footer reached the tree an hour later (upstream 9481890: the fullest
+render is the wrong one to read when two props exclude each other, so every
+render is read now). The footer bar and the custom footer slot never co-occur,
+and the three confirm classes are one button, so this builder now chooses among
+alternatives by which branch holds the most parts: the bar with its two Buttons
+over the empty slot, TopNav's logged-in cluster with its Avatar over the login
+link, the rest set aside and named. The first run drew the empty slot and lost
+the Buttons, which is why the rule exists. cia's `space(none)` is zero here now, not a missing
 token.
 
 **A reader who only wants what is true now can stop here.**
