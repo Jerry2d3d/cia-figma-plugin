@@ -1,6 +1,7 @@
 # Where we are — 2026-09-28
 
-A pick-up-from-cold note. Read this, then `ROADMAP.md` in this repo, then
+A pick-up-from-cold note. For the latest session (2026-12-02: what each repo
+does, importing the library, the HTML question), read `NEXT-START.md` first. Read this, then `ROADMAP.md` in this repo, then
 `K:\repo\figma-import-export\ROADMAP.md`.
 
 ## WHERE IT ACTUALLY STANDS
