@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { postToPlugin } from '@/shared/messages';
 import { BuildResult } from '@/plugin/buildComponent';
 import { readJsonFiles } from '@/ui/readJsonFile';
+import { addSpecs, LoadedSpec } from '@/ui/specList';
 
 export type ComponentBuildStatus =
   | { kind: 'idle' }
@@ -18,11 +19,6 @@ interface Props {
   collections: string[];
   status: ComponentBuildStatus;
   onStatusChange: (status: ComponentBuildStatus) => void;
-}
-
-interface LoadedSpec {
-  name: string;
-  json: unknown;
 }
 
 export function ComponentBuildPanel({ collections, status, onStatusChange }: Props) {
@@ -49,7 +45,12 @@ export function ComponentBuildPanel({ collections, status, onStatusChange }: Pro
     } else {
       onStatusChange({ kind: 'idle' });
     }
-    setSpecs(parsed.valid.map((file) => ({ name: file.fileName, json: file.json })));
+    setSpecs((chosen) => addSpecs(chosen, parsed.valid.map((file) => ({ name: file.fileName, json: file.json }))));
+  };
+
+  const handleClear = () => {
+    setSpecs([]);
+    onStatusChange({ kind: 'idle' });
   };
 
   const handleBuild = () => {
@@ -80,8 +81,9 @@ export function ComponentBuildPanel({ collections, status, onStatusChange }: Pro
     <section className="panel">
       <h2>Components</h2>
       <p>
-        Load one component spec or the whole folder, pick the Variable collection to bind to, then
-        build. Everything built in one go is laid out in a grid rather than stacked.
+        Load one component spec or whole folders, pick the Variable collection to bind to, then
+        build. Each pick adds to the list, so the ready, partial and blocked folders can be picked
+        one after another and built in one go, laid out in a grid rather than stacked.
       </p>
 
       <label className="field">
@@ -104,6 +106,15 @@ export function ComponentBuildPanel({ collections, status, onStatusChange }: Pro
         Spec files
         <input type="file" accept="application/json" multiple onChange={handleFileChange} />
       </label>
+
+      {specs.length > 0 && (
+        <p>
+          {specs.length} spec file{specs.length === 1 ? '' : 's'} chosen.{' '}
+          <button type="button" onClick={handleClear} disabled={status.kind === 'building'}>
+            Clear
+          </button>
+        </p>
+      )}
 
       {collections.length === 0 && (
         <p className="warn">

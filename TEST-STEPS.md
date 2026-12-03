@@ -1,4 +1,4 @@
-# Figma runbook — from an empty file (2026-09-27)
+# Figma runbook — from an empty file (2026-09-27, Part 2 updated 2026-12-03)
 
 Start a brand new Figma file and build everything up from nothing: five
 themes, the whole component library, the Prompt component, a two-screen
@@ -97,21 +97,32 @@ reports an unsupported version, which is the wrong door rather than a bug.
 2. Click **Button B**. In the file dialog, go to:
 
    ```
-   K:\repo\figma-import-export\output\components
+   K:\repo\figma-import-export\output\components\ready
    ```
 
-3. **Press Ctrl+A.** That folder holds the 99 component specs and nothing
-   else, so selecting everything is the right move. You should have **99
-   files** selected.
-4. **Button C** should read **Build 99 components**. Click it.
-5. **Wait.** This builds 202 components with around 1146 variable bindings.
-   Figma will be busy for a while. Do not click anything else in the plugin.
-6. Expect: **Built 99 components: 202 variants and about 1146 bindings in
-   total**, a gap list, and a collapsed list of things not built in v1.
+   **Press Ctrl+A** and open. The specs are split into three folders by how
+   completely each one builds today, and each pick **adds** to the list, so:
+3. Click **Button B** again, go to `...\output\components\partial`, Ctrl+A,
+   open. Then once more for `...\output\components\blocked`.
 
-   > The gaps are expected and already known. They are mostly missing
-   > typography tokens in the design system, which is written up separately.
-   > Nothing there is a plugin fault.
+   Under the button it should say **102 spec files chosen** (9 + 70 + 23).
+   Picked a folder twice? Nothing doubles: a file picked again replaces
+   itself. Picked the wrong thing? **Clear** empties the list.
+
+   > Do not use `output\figma-all`. It is an old export from 2026-10-14 and
+   > is missing FlowChart.
+4. **Button C** should read **Build 102 components**. Click it.
+5. **Wait.** Figma will be busy for a while. Do not click anything else in
+   the plugin.
+6. Expect about **295 variants and 5904 bindings** in total, a gap list, and a
+   collapsed list of things not built in v1. These are the floor measured
+   against the boilerplate theme on 2026-12-03 (pinned in
+   `site/src/content/measured.ts`); the five-theme cia collection can only
+   bind the same or more.
+
+   > The gaps are expected and already known. `blocked` components arrive
+   > with large parts missing, and `partial` ones list what they could not
+   > build. Nothing there is a plugin fault.
 
 7. On the canvas the component sets are laid out in a grid, not stacked.
 
@@ -219,7 +230,7 @@ This is the payoff for the whole day's theming work.
 - **A step fails:** tell me the part and step number and the exact message.
   I can read your Figma file directly now, so I can usually see the problem
   without a screenshot.
-- **The build seems stuck:** 99 specs is a lot. Give it a few minutes before
+- **The build seems stuck:** 102 specs is a lot. Give it a few minutes before
   deciding it has hung.
 - **The plugin looks stale:** close and reopen it. If a panel is missing,
   re-import from the manifest.

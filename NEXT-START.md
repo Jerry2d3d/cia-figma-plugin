@@ -33,15 +33,10 @@ Full runbook: `TEST-STEPS.md`. Short version:
    second **Choose File**, select all the specs, then click **Build N
    components**.
 
-**`TEST-STEPS.md` is out of date on two points:**
-
-- **Folder:** it says Ctrl+A in `output\components`. That folder is now split
-  into `ready` (9), `partial` (70) and `blocked` (23), so Ctrl+A at the top
-  level gets you folders, not files. `output\figma-all` holds 101 specs in one
-  folder and is the easiest to select from. It hasn't been checked against the
-  newest split.
-- **Numbers:** it expects 202 components and about 1146 bindings. The last full
-  count (`STATE.md`) was 99 specs, 282 components and 5522 bindings.
+**Fixed 2026-12-03:** `TEST-STEPS.md` Part 2 now picks the `ready`,
+`partial` and `blocked` folders one after another (the plugin adds each pick to
+the list; **Clear** empties it), expects **102 specs, about 295 variants and
+5904 bindings**, and warns off the stale `output\figma-all`.
 
 `partial` specs build with some gaps listed, and `blocked` ones mostly won't
 build fully. That's expected, not a plugin failure.
@@ -123,12 +118,13 @@ that the new specs build, especially the instance placement in rule 2.
 
 ## 4. Open items
 
-- **Failing test, cia-figma-plugin:** `packages/cia-plugin/src/plugin/libraryDryRun.test.ts`
-  (around line 406). The measured library numbers no longer match the pinned
-  floor. 276 of 277 tests pass. Not investigated.
+- **Fixed 2026-12-03, cia-figma-plugin's failing test:** the export was
+  regenerated upstream (102 specs, FlowChart new). The numbers are re-pinned in
+  `site/src/content/measured.ts`. FlowChart explains +3 variants, +93 bindings
+  and +1 build gap. The other 101 specs moved by -124 bindings, -6 build gaps
+  and +2 spec gaps, and that part isn't attributed yet.
 - **Failing test, figma-import-export:** `test/component-spec.test.mjs`
   (around line 1985) expects 13 and gets 12. Not investigated.
-- **`TEST-STEPS.md`** needs the folder and numbers fixed (see section 2).
 - **Repos:** as of 2026-12-02, both `main` branches match GitHub. 23
   cia-figma-plugin commits (`75a6f921` to `46519e91`) were pushed this session.
   Both failing tests are in the pushed code.

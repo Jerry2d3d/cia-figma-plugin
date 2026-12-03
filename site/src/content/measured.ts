@@ -8,7 +8,7 @@
  * like a bug.
  *
  * So they live here rather than inside prose, and the plugin's library dry run
- * asserts them against a real build of all 99 specs. Changing the builder or
+ * asserts them against a real build of every spec. Changing the builder or
  * pulling new specs fails that test until this file is updated, which is the
  * point: a published claim that nothing checks is exactly what cost the other
  * half of this project a border mixin for a fortnight. Nothing asserts these are
@@ -128,13 +128,21 @@ export interface MeasuredLibrary {
  * the "chosen by file order" gap is gone (48). Only Field takes this path
  * today; every other multi-declaration file has a base block or a name to
  * choose by.
+ *
+ * Re-measured 2026-12-03 against the export regenerated upstream at 08:18 that
+ * day, while figma-import-export had uncommitted work in progress. 102 specs:
+ * FlowChart is new, and alone it is 3 variants, 93 bindings and 1 build gap,
+ * measured with CIA_SHOW. The other 101 specs moved too, by -124 bindings,
+ * -6 build gaps and +2 spec gaps, variants unchanged. That part is NOT
+ * attributed: output/ is untracked, so the previous specs cannot be diffed
+ * from here. Upstream can name it from its own history.
  */
 export const MEASURED: MeasuredLibrary = {
-  specs: 101,
-  variants: 292,
-  bindings: 5935,
-  buildGaps: 48,
-  specGaps: 70,
+  specs: 102,
+  variants: 295,
+  bindings: 5904,
+  buildGaps: 43,
+  specGaps: 72,
   arriveEmpty: 2,
 };
 
